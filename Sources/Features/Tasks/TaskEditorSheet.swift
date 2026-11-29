@@ -17,6 +17,7 @@ struct TaskEditorSheet: View {
     @State private var errorMessage: String?
     @State private var confirmDelete = false
     @State private var managingCategories = false
+    @State private var creatingCategory = false
     @Environment(\.focusTimer) private var focusTimer
 
     init(commands: TaskCommands, categoryCommands: CategoryCommands, draft: TaskDraft, onSaved: (() -> Void)? = nil,
@@ -78,6 +79,8 @@ struct TaskEditorSheet: View {
                                 draft.categoryId = category.id
                             }
                         }
+                        // 直接新建一个分类，保存后选中它。
+                        CategoryChoiceChip(title: String(localized: "新建"), icon: "plus", selected: false) { creatingCategory = true }
                     }
                     .padding(.vertical, 4)
                 } header: {
@@ -137,6 +140,13 @@ struct TaskEditorSheet: View {
         }
         .frame(width: 520, height: 640)
         .onAppear { categories = categoryCommands.list() }
+        .sheet(isPresented: $creatingCategory) {
+            NewCategorySheet(commands: categoryCommands, onCreated: { id in
+                categories = categoryCommands.list()
+                draft.categoryId = id
+                creatingCategory = false
+            }, onCancel: { creatingCategory = false })
+        }
         .sheet(isPresented: $managingCategories, onDismiss: { categories = categoryCommands.list() }) {
             CategoryManagerSheet(commands: categoryCommands) { managingCategories = false }
                 .deadlinerTheme()

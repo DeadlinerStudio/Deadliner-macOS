@@ -22,6 +22,7 @@ struct TaskListView: View {
     /// 底部的简短提示（例如「已复制分享链接」），几秒后消失。
     @State private var notice: String?
     @State private var showingCategories = false
+    @State private var showingNewCategory = false
     @State private var importingCalendar = false
     /// 从详情点「编辑」：详情关闭后再打开编辑窗口（两个弹窗不能同时出现）。
     @State private var editAfterDetail: String?
@@ -87,6 +88,7 @@ struct TaskListView: View {
                         Text("未分类").tag(Optional(TaskListStore.uncategorized))
                     }
                     .pickerStyle(.inline)
+                    Button("新建分类…") { showingNewCategory = true }
                     Button("分类详情…") { showingCategories = true }
                     Picker("完成时机", selection: $store.timingFilter) {
                         Text("全部任务").tag(CompletionTiming?.none)
@@ -202,6 +204,11 @@ struct TaskListView: View {
                 show(notice: String(localized: "已从日历导入 \(count) 个任务"))
             }
             .deadlinerTheme()
+        }
+        .sheet(isPresented: $showingNewCategory) {
+            NewCategorySheet(commands: categoryCommands,
+                             onCreated: { _ in showingNewCategory = false },
+                             onCancel: { showingNewCategory = false })
         }
         .sheet(isPresented: $showingCategories) {
             CategoryBrowserSheet(commands: categoryCommands, onClose: { showingCategories = false },

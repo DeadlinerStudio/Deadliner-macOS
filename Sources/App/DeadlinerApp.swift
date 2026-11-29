@@ -22,6 +22,11 @@ struct DeadlinerApp: App {
                     appDelegate.model?.showingQuickAdd = true
                 }
                 .keyboardShortcut("n", modifiers: [.command, .option])
+                Button("新建分类…") {
+                    appDelegate.showMainWindow()
+                    appDelegate.model?.showingNewCategory = true
+                }
+                .keyboardShortcut("n", modifiers: [.command, .shift])
                 Button("Lifi AI") { appDelegate.openLifiAction?() }
                     .keyboardShortcut("l", modifiers: [.command])
             }
@@ -316,6 +321,12 @@ struct MainView: View {
             .displayScaled()
             .environment(\.searchFocusRequest, model.searchFocusRequest)
             .environment(\.focusTimer, model.focusTimer)
+        }
+        .sheet(isPresented: $model.showingNewCategory) {
+            NewCategorySheet(commands: model.categoryCommands,
+                             onCreated: { _ in model.showingNewCategory = false },
+                             onCancel: { model.showingNewCategory = false })
+                .deadlinerTheme()
         }
         .sheet(isPresented: $model.showingQuickAdd) {
             QuickAddSheet(lifi: model.lifi, taskCommands: model.taskCommands, habitCommands: model.habitCommands,

@@ -108,10 +108,48 @@ struct CategoryManagerSheet: View {
     }
 }
 
+/// 直接新建一个分类（「文件 → 新建分类…」、任务页筛选菜单、任务编辑窗口的「新建」）。
+/// 保存后回调新分类的 ID，调用方可以直接选中它。
+struct NewCategorySheet: View {
+    let commands: CategoryCommands
+    var onCreated: (String) -> Void
+    var onCancel: () -> Void
+
+    @State private var form = CategoryManagerSheet.CategoryForm()
+    @State private var errorMessage: String?
+
+    var body: some View {
+        NavigationStack {
+            CategoryFormView(form: $form, errorMessage: errorMessage)
+                .navigationTitle("新建分类")
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) { Button("取消", action: onCancel) }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("保存", action: save)
+                            .disabled(form.name.trimmingCharacters(in: .whitespaces).isEmpty)
+                    }
+                }
+        }
+        .frame(width: 480, height: 560)
+    }
+
+    private func save() {
+        do {
+            let id = try commands.create(name: form.name, iconKey: form.iconKey, colorHex: form.colorHex)
+            errorMessage = nil
+            onCreated(id)
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+}
+
 /// 新建 / 编辑分类：名称、颜色、图标。
-private struct CategoryFormView: View {
+struct CategoryFormView: View {
     @Binding var form: CategoryManagerSheet.CategoryForm
+    var errorMessage: String? = nil
     @Environment(\.palette) private var t
+    @FocusState private var nameFocused: Bool
 
     var body: some View {
         Form {
@@ -119,6 +157,9 @@ private struct CategoryFormView: View {
                 TextField("名称", text: $form.name, prompt: Text("分类名称"))
                     .labelsHidden()
                     .multilineTextAlignment(.leading)
+                    .focused($nameFocused)
+            } footer: {
+                if let errorMessage { Text(errorMessage).foregroundStyle(.red) }
             }
             Section("颜色") {
                 FlowLayout(spacing: 10) {
@@ -150,5 +191,6 @@ private struct CategoryFormView: View {
             }
         }
         .formStyle(.grouped)
+        .onAppear { nameFocused = true }
     }
 }

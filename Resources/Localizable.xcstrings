@@ -6608,6 +6608,17 @@
         }
       }
     },
+    "新建": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New"
+          }
+        }
+      }
+    },
     "新建习惯": {
       "localizations": {
         "en": {
@@ -6665,6 +6676,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "New Category"
+          }
+        }
+      }
+    },
+    "新建分类…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New Category…"
           }
         }
       }

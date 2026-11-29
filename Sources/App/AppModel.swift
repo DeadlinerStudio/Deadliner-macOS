@@ -68,6 +68,8 @@ final class AppModel {
     @ObservationIgnored private(set) var lifi: LifiAssistantStore!
     /// 显示快速添加。
     var showingQuickAdd = false
+    /// 「文件 → 新建分类…」打开的新建分类窗口。
+    var showingNewCategory = false
 
     init(container: MacCoreContainer) {
         self.container = container
