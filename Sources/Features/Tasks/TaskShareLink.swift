@@ -1,4 +1,5 @@
 import AppKit
+import Compression
 import CommonCrypto
 import CryptoKit
 import Foundation
@@ -14,6 +15,10 @@ enum TaskShareLink {
     private static let passphrase = Array("deadliner-2025".utf8)
     private static let version = 1
     private static let defaultIterations = 200_000
+    /// 链接来自他人，解析前先限制规模：链接长度、密钥计算次数（安卓与本机都用 20 万次）和解压后的大小。
+    static let maxLinkLength = 16 * 1024
+    static let maxIterations = 1_000_000
+    static let maxPayloadBytes = 256 * 1024
 
     enum LinkError: LocalizedError, Equatable {
         case notALink, unsupported, corrupted, habit
@@ -143,12 +148,13 @@ enum TaskShareLink {
 
     static func decodeItem(_ link: String) throws -> Item {
         let text = link.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard isLink(text), let components = URLComponents(string: text) else { throw LinkError.notALink }
+        guard isLink(text) else { throw LinkError.notALink }
+        guard text.utf8.count <= maxLinkLength, let components = URLComponents(string: text) else { throw LinkError.corrupted }
         func value(_ name: String) -> String? { components.queryItems?.first { $0.name == name }?.value }
         guard let v = value("v").flatMap(Int.init), v == version, value("m") == "pass" else { throw LinkError.unsupported }
         let kid = value("k").flatMap(Int.init) ?? 1
         let iterations = value("i").flatMap(Int.init) ?? defaultIterations
-        guard iterations >= 50_000, iterations <= 5_000_000,
+        guard iterations >= 50_000, iterations <= maxIterations,
               let saltB64 = value("s"), let salt = data(base64url: saltB64),
               let token = value("d"), let envelope = data(base64url: token),
               envelope.count > 1 + 12 + 16, envelope.first == UInt8(version) else { throw LinkError.corrupted }
@@ -159,11 +165,26 @@ enum TaskShareLink {
             let box = try AES.GCM.SealedBox(nonce: AES.GCM.Nonce(data: body.prefix(12)),
                                             ciphertext: body.dropFirst(12).dropLast(16), tag: body.suffix(16))
             let compressed = try AES.GCM.open(box, using: key, authenticating: aad)
-            let json = try (compressed as NSData).decompressed(using: .zlib) as Data
+            let json = try inflate(compressed, limit: maxPayloadBytes)
             return try JSONDecoder().decode(Item.self, from: json)
         } catch {
             throw LinkError.corrupted
         }
+    }
+
+    /// 解压原始 Deflate 数据，超过 `limit` 字节时视为损坏（避免小链接解压出巨大内容）。
+    static func inflate(_ data: Data, limit: Int) throws -> Data {
+        guard !data.isEmpty else { throw LinkError.corrupted }
+        // 多留 1 字节：写满即说明原文超过上限。
+        var output = Data(count: limit + 1)
+        let written = output.withUnsafeMutableBytes { destination in
+            data.withUnsafeBytes { source in
+                compression_decode_buffer(destination.bindMemory(to: UInt8.self).baseAddress!, limit + 1,
+                                          source.bindMemory(to: UInt8.self).baseAddress!, data.count, nil, COMPRESSION_ZLIB)
+            }
+        }
+        guard written > 0, written <= limit else { throw LinkError.corrupted }
+        return output.prefix(written)
     }
 
     // MARK: - 剪贴板

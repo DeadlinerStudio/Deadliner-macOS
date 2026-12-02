@@ -319,6 +319,8 @@ struct MainView: View {
                 }
             }
             .displayScaled()
+            // 任务页开始搜索时，归档如果过期先读一次（搜索提示「归档中还有 N 个匹配的任务」要用）。
+            .onChange(of: model.taskList.searchText) { if !model.taskList.searchText.isEmpty { model.refreshIfStale(.archive) } }
             .environment(\.searchFocusRequest, model.searchFocusRequest)
             .environment(\.focusTimer, model.focusTimer)
         }

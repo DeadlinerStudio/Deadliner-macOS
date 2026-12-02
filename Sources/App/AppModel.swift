@@ -37,7 +37,11 @@ final class AppModel {
         }
     }
 
-    var page: Page = .tasks
+    var page: Page = .tasks {
+        didSet { if page != oldValue { refreshIfStale(page) } }
+    }
+    /// 写入后没有立即刷新、切换过去时再读取的页面（见 `refreshAll`）。
+    @ObservationIgnored private var stalePages: Set<Page> = []
     /// 每次 +1 时，当前页面的搜索框获得焦点（⌘F）。
     var searchFocusRequest = 0
 
@@ -56,6 +60,7 @@ final class AppModel {
     /// 打开或在剪贴板中识别到的分享链接，等待用户确认导入。
     var pendingShare: PendingShare?
     @ObservationIgnored private var pasteboardChangeCount = NSPasteboard.general.changeCount
+    @ObservationIgnored private var shareDecodeGeneration = 0
     @ObservationIgnored private(set) var overview: OverviewStore!
     @ObservationIgnored private(set) var capture: CaptureStore!
     @ObservationIgnored private(set) var profile: ProfileStore!
@@ -141,11 +146,18 @@ final class AppModel {
     }
 
     /// 解析分享链接，交给界面确认（成功时显示任务名，失败时显示原因）。
+    /// 解析分享链接。密钥计算较慢（约 0.1 秒），在后台线程进行，结果回到主线程后弹出确认。
     func receiveShareLink(_ text: String) {
-        do {
-            pendingShare = PendingShare(result: .success(try TaskShareLink.decode(text)))
-        } catch {
-            pendingShare = PendingShare(result: .failure(error as? TaskShareLink.LinkError ?? .corrupted))
+        shareDecodeGeneration += 1
+        let generation = shareDecodeGeneration
+        _Concurrency.Task.detached(priority: .userInitiated) {
+            let result: Result<TaskDraft, TaskShareLink.LinkError>
+            do { result = .success(try TaskShareLink.decode(text)) }
+            catch { result = .failure(error as? TaskShareLink.LinkError ?? .corrupted) }
+            await MainActor.run { [weak self] in
+                guard let self, self.shareDecodeGeneration == generation else { return }
+                self.pendingShare = PendingShare(result: result)
+            }
         }
     }
 
@@ -227,12 +239,15 @@ final class AppModel {
         taskCommands.archiveExpired(days: setting.days, now: now)
     }
 
+    /// 任何写入（包括同步合并）之后调用。任务、习惯由 Core 在后台读取；
+    /// 归档页和专注记录列表要在主线程读整张表，只在正在显示时刷新，否则标记过期，切换过去时再读。
     func refreshAll(except skipped: Page? = nil) {
         habitList.rollOverIfNeeded()
         if skipped != .tasks { taskList.refresh() }
         if skipped != .habits { habitList.refresh() }
-        archive.refresh()
-        focus.refresh()
+        // 任务页搜索时会显示「归档中还有 N 个匹配的任务」，也需要最新的归档。
+        if page == .archive || (page == .tasks && !taskList.searchText.isEmpty) { archive.refresh() } else { stalePages.insert(.archive) }
+        if page == .focus { focus.refresh() } else { focus.refreshSummary(); stalePages.insert(.focus) }
         capture.refresh()
         profile.refresh()
         if page == .overview { overview.refresh() }
@@ -255,6 +270,16 @@ final class AppModel {
     }
 
     /// 打开菜单栏面板前：让习惯回到今天，刷新专注统计。
+    /// 页面在过期列表中时重新读取（切换页面、任务页开始搜索时调用）。
+    func refreshIfStale(_ target: Page) {
+        guard stalePages.remove(target) != nil else { return }
+        switch target {
+        case .archive: archive.refresh()
+        case .focus: focus.refresh()
+        default: break
+        }
+    }
+
     func prepareMenuBarPanel() {
         let today = HabitDates.string(Date())
         if habitList.selectedDate != today { habitList.select(date: today) }

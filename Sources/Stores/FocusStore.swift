@@ -79,13 +79,19 @@ final class FocusStore {
         }
     }
 
-    func refresh() {
+    /// 只更新汇总（今天 / 本周 / 本月 / 累计与最近 7 天），供菜单栏使用；不读取记录列表。
+    func refreshSummary() {
         let overview = database.focusStatistics.overview()
         today = Summary(core: overview.today)
         thisWeek = Summary(core: overview.thisWeek)
         thisMonth = Summary(core: overview.thisMonth.summary)
         allTime = Summary(core: overview.allTime)
         recentDays = overview.daily.suffix(7).map { DayPoint(date: $0.startDate, seconds: Int($0.durationSeconds)) }
+    }
+
+    /// 汇总与最近的专注记录（专注页使用）。
+    func refresh() {
+        refreshSummary()
         let tasks = Dictionary(database.tasks.list().filter { !$0.isDeleted }.map { ($0.uid, TaskItem(core: $0)) },
                                uniquingKeysWith: { first, _ in first })
         sessions = database.focusSessions.recent(limit: 300)

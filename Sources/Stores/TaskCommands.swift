@@ -19,6 +19,20 @@ struct TaskDraft: Equatable {
     var subtasks: [Subtask] = []
     /// 是否进行中（只有进行中的任务可以开始专注）。
     var isActive = true
+    /// 打开编辑时数据库里的内容。保存时与它比较，只写入用户改过的部分；
+    /// 期间经同步或其他窗口改动的字段与子任务会被保留（三方合并）。新建任务时为 nil。
+    var baseline: Baseline?
+
+    /// 可编辑字段在打开编辑时的值。
+    struct Baseline: Equatable {
+        var title: String
+        var note: String
+        var startAt: Date?
+        var dueAt: Date?
+        var categoryId: String?
+        var isStarred: Bool
+        var subtasks: [Subtask]
+    }
 
     var isValid: Bool { !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 }
@@ -71,7 +85,7 @@ final class TaskCommands {
     /// 读取一条任务为草稿，供编辑器使用。
     func draft(for uid: String) -> TaskDraft? {
         guard let task = database.tasks.find(uid: uid), !task.isDeleted else { return nil }
-        return TaskDraft(
+        var draft = TaskDraft(
             id: task.uid,
             title: task.title,
             note: task.note,
@@ -85,6 +99,9 @@ final class TaskCommands {
                 .map { TaskDraft.Subtask(id: $0.uid, content: $0.content, isCompleted: $0.isCompleted) },
             isActive: task.state == TaskState.active
         )
+        draft.baseline = TaskDraft.Baseline(title: draft.title, note: draft.note, startAt: draft.startAt, dueAt: draft.dueAt,
+                                            categoryId: draft.categoryId, isStarred: draft.isStarred, subtasks: draft.subtasks)
+        return draft
     }
 
     /// 读取一条任务（任务页列表中没有时使用，例如已归档）。
@@ -101,13 +118,21 @@ final class TaskCommands {
 
         if let uid = draft.id {
             guard let existing = database.tasks.find(uid: uid), !existing.isDeleted else { throw TaskCommandError.notFound }
+            // 三方合并：用户没改的字段沿用数据库里的当前值（可能刚经同步更新），改过的字段用草稿。
+            let base = draft.baseline
+            func changed<T: Equatable>(_ mine: T, _ original: T?) -> Bool { base == nil || mine != original }
             let updated = existing.doCopy(
-                uid: existing.uid, title: title, note: draft.note,
-                startAt: CoreClock.local(draft.startAt), dueAt: CoreClock.local(draft.dueAt),
-                state: existing.state, completedAt: existing.completedAt, categoryUid: draft.categoryId,
-                isStarred: draft.isStarred, calendarEventId: existing.calendarEventId,
+                uid: existing.uid,
+                title: changed(draft.title, base?.title) ? title : existing.title,
+                note: changed(draft.note, base?.note) ? draft.note : existing.note,
+                startAt: changed(draft.startAt, base?.startAt) ? CoreClock.local(draft.startAt) : existing.startAt,
+                dueAt: changed(draft.dueAt, base?.dueAt) ? CoreClock.local(draft.dueAt) : existing.dueAt,
+                state: existing.state, completedAt: existing.completedAt,
+                categoryUid: changed(draft.categoryId, base?.categoryId) ? draft.categoryId : existing.categoryUid,
+                isStarred: changed(draft.isStarred, base?.isStarred) ? draft.isStarred : existing.isStarred,
+                calendarEventId: existing.calendarEventId,
                 createdAt: existing.createdAt, updatedAt: now, isDeleted: false,
-                subtasks: mergedSubtasks(existing: existing.subtasks, draft: draft.subtasks, taskUid: uid, now: now)
+                subtasks: mergedSubtasks(existing: existing.subtasks, draft: draft.subtasks, baseline: base?.subtasks, taskUid: uid, now: now)
             )
             try check(database.tasks.update(task: updated).outcome)
             didChange()
@@ -120,7 +145,7 @@ final class TaskCommands {
             startAt: CoreClock.local(draft.startAt), dueAt: CoreClock.local(draft.dueAt),
             state: TaskState.active, completedAt: nil, categoryUid: draft.categoryId,
             isStarred: draft.isStarred, calendarEventId: nil, createdAt: now, updatedAt: now, isDeleted: false,
-            subtasks: mergedSubtasks(existing: [], draft: draft.subtasks, taskUid: uid, now: now)
+            subtasks: mergedSubtasks(existing: [], draft: draft.subtasks, baseline: nil, taskUid: uid, now: now)
         )
         database.tasks.create(task: task)
         didChange()
@@ -223,33 +248,48 @@ final class TaskCommands {
         }
     }
 
-    /// 草稿中的子任务与已有子任务合并：保留原创建时间，顺序即 sortOrder，草稿中没有的标记为删除。
-    private func mergedSubtasks(existing: [TaskSubtask], draft: [TaskDraft.Subtask], taskUid: String, now: String) -> [TaskSubtask] {
+    /// 草稿中的子任务与数据库里的子任务合并。
+    ///
+    /// 有 `baseline`（打开编辑时的子任务）时按三方合并：
+    /// - 用户删掉的（打开时有、草稿里没有）才标记删除；打开之后在别处新增的保留，排在后面；
+    /// - 用户没改的子任务沿用数据库里的当前内容与完成状态（例如手机上刚勾选完成）；
+    /// - 别处删掉、而用户没改过的，保持删除。
+    /// 没有 `baseline` 时以草稿为准（草稿里没有的都标记删除）。顺序以草稿为准，sortOrder 依次编号。
+    private func mergedSubtasks(existing: [TaskSubtask], draft: [TaskDraft.Subtask], baseline: [TaskDraft.Subtask]?,
+                                taskUid: String, now: String) -> [TaskSubtask] {
         let byId = Dictionary(existing.map { ($0.uid, $0) }, uniquingKeysWith: { first, _ in first })
+        let original = baseline.map { Dictionary($0.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first }) }
         var result: [TaskSubtask] = []
-        for (index, item) in draft.enumerated() {
+        var order: Int32 = 0
+        func append(_ uid: String, content: String, isCompleted: Bool, createdAt: String, old: TaskSubtask?) {
+            let changed = old.map { $0.content != content || $0.isCompleted != isCompleted || $0.sortOrder != order || $0.isDeleted } ?? true
+            result.append(TaskSubtask(uid: uid, taskUid: taskUid, content: content, isCompleted: isCompleted, sortOrder: order,
+                                      createdAt: createdAt, updatedAt: changed ? now : (old?.updatedAt ?? now), isDeleted: false))
+            order += 1
+        }
+        for item in draft {
             let content = item.content.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !content.isEmpty else { continue }
-            let sortOrder = Int32(index)
-            if let old = byId[item.id], !old.isDeleted {
-                let changed = old.content != content || old.isCompleted != item.isCompleted || old.sortOrder != sortOrder
-                result.append(TaskSubtask(
-                    uid: old.uid, taskUid: taskUid, content: content, isCompleted: item.isCompleted, sortOrder: sortOrder,
-                    createdAt: old.createdAt, updatedAt: changed ? now : old.updatedAt, isDeleted: false
-                ))
+            let old = byId[item.id]
+            let untouched = original?[item.id] == item
+            if untouched {
+                // 用户没动过：保留数据库里的当前状态。打开时有、现在没有（Core 读取时不返回已删除的子任务）
+                // 或已标记删除，说明在别处删掉了，保持删除。
+                guard let old, !old.isDeleted else { continue }
+                append(old.uid, content: old.content, isCompleted: old.isCompleted, createdAt: old.createdAt, old: old)
             } else {
-                result.append(TaskSubtask(
-                    uid: item.id, taskUid: taskUid, content: content, isCompleted: item.isCompleted, sortOrder: sortOrder,
-                    createdAt: now, updatedAt: now, isDeleted: false
-                ))
+                append(item.id, content: content, isCompleted: item.isCompleted, createdAt: old?.createdAt ?? now, old: old)
             }
         }
         let kept = Set(result.map(\.uid))
-        for old in existing where !old.isDeleted && !kept.contains(old.uid) {
-            result.append(TaskSubtask(
-                uid: old.uid, taskUid: taskUid, content: old.content, isCompleted: old.isCompleted, sortOrder: old.sortOrder,
-                createdAt: old.createdAt, updatedAt: now, isDeleted: true
-            ))
+        for old in existing.sorted(by: { $0.sortOrder < $1.sortOrder }) where !old.isDeleted && !kept.contains(old.uid) {
+            let addedElsewhere = original != nil && original?[old.uid] == nil
+            if addedElsewhere {
+                append(old.uid, content: old.content, isCompleted: old.isCompleted, createdAt: old.createdAt, old: old)
+            } else {
+                result.append(TaskSubtask(uid: old.uid, taskUid: taskUid, content: old.content, isCompleted: old.isCompleted,
+                                          sortOrder: old.sortOrder, createdAt: old.createdAt, updatedAt: now, isDeleted: true))
+            }
         }
         return result
     }
