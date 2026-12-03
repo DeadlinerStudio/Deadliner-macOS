@@ -64,6 +64,8 @@ final class SyncController {
     @ObservationIgnored private var retryTask: DispatchWorkItem?
     /// 连续的临时网络错误次数。第一次只记录、不显示为失败。
     @ObservationIgnored private var transientFailures = 0
+    /// 每次开始或停止配置时 +1；后台读完钥匙串回来时，只有仍是最新一次才继续。
+    @ObservationIgnored private var configurationGeneration = 0
 
     /// 唤醒后等多久再同步。
     static let wakeGraceSeconds: TimeInterval = 30
@@ -216,11 +218,31 @@ final class SyncController {
             status = .failed(String(localized: "测试运行中，不连接 WebDAV"))
             return
         }
-        guard settings.validationError == nil,
-              let password = keychain.password(url: settings.normalizedURL, username: settings.username) else {
+        guard settings.validationError == nil else {
             status = .failed(String(localized: "同步设置不完整"))
             return
         }
+        // 钥匙串读取放到后台：新构建的应用签名变了，系统会弹窗询问是否允许读取密码，
+        // 在主线程上等待会让窗口打不开、也无法退出，直到有人回应弹窗。
+        configurationGeneration += 1
+        let generation = configurationGeneration
+        status = .idle
+        let settings = settings
+        let keychain = keychain
+        _Concurrency.Task.detached(priority: .userInitiated) { [weak self] in
+            let password = keychain.password(url: settings.normalizedURL, username: settings.username)
+            await MainActor.run {
+                guard let self, self.configurationGeneration == generation, self.settings == settings else { return }
+                guard let password else {
+                    self.status = .failed(String(localized: "同步设置不完整"))
+                    return
+                }
+                self.configure(settings, password: password)
+            }
+        }
+    }
+
+    private func configure(_ settings: SyncSettings, password: String) {
         let configuration = WebDavTransportConfiguration(
             baseUrl: settings.normalizedURL,
             credentials: WebDavCredentials(username: settings.username, password: password),
@@ -234,6 +256,7 @@ final class SyncController {
     }
 
     private func disable() {
+        configurationGeneration += 1
         if configured { database.disableAutomaticSync() }
         configured = false
         status = .disabled
