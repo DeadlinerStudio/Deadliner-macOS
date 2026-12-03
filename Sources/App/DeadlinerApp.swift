@@ -293,6 +293,11 @@ struct MainView: View {
         } detail: {
             Group {
                 switch model.page {
+                case .today:
+                    TodayView(tasks: model.taskList, habits: model.habitList, taskCommands: model.taskCommands,
+                              categoryCommands: model.categoryCommands, habitCommands: model.habitCommands,
+                              onQuickAdd: { model.showingQuickAdd = true },
+                              onLifi: LifiSettings.isAvailable ? { AppDelegate.current?.openLifiAction?() } : nil)
                 case .tasks:
                     TaskListView(store: model.taskList, commands: model.taskCommands, categoryCommands: model.categoryCommands,
                                  onQuickAdd: { model.showingQuickAdd = true },
@@ -335,14 +340,14 @@ struct MainView: View {
                           openTaskEditor: { draft in
                               model.showingQuickAdd = false
                               DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-                                  model.page = .tasks
+                                  if model.page != .today { model.page = .tasks }
                                   model.taskList.editor = .init(draft: draft)
                               }
                           },
                           openHabitEditor: { draft in
                               model.showingQuickAdd = false
                               DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-                                  model.page = .habits
+                                  if model.page != .today { model.page = .habits }
                                   model.habitList.editor = .init(draft: draft)
                               }
                           },

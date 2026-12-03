@@ -14,18 +14,12 @@ struct TaskListView: View {
     var archiveMatches: (String) -> Int = { _ in 0 }
     var onShowArchive: ((String) -> Void)?
 
-    @State private var pendingDelete: TaskItem?
     /// 多选：nil 表示不在多选状态。
     @State private var selection: Set<String>?
     @State private var pendingBatchDelete = false
-    @State private var errorMessage: String?
-    /// 底部的简短提示（例如「已复制分享链接」），几秒后消失。
-    @State private var notice: String?
     @State private var showingCategories = false
     @State private var showingNewCategory = false
     @State private var importingCalendar = false
-    /// 从详情点「编辑」：详情关闭后再打开编辑窗口（两个弹窗不能同时出现）。
-    @State private var editAfterDetail: String?
     @AppStorage(TaskDisplaySettings.tapOpensDetailKey) private var tapOpensDetail = true
     @AppStorage(CardLayout.storageKey) private var layoutRaw = CardLayout.single.rawValue
     @Environment(\.palette) private var t
@@ -143,14 +137,8 @@ struct TaskListView: View {
         .overlay(alignment: .bottom) {
             if let selection {
                 batchBar(selection)
-            } else if let notice {
-                Label(notice, systemImage: "checkmark.circle.fill")
-                    .font(.callout)
-                    .padding(.horizontal, 16)
-                    .frame(height: 36)
-                    .deadlinerGlass(in: Capsule())
-                    .padding(.bottom, 24)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            } else if let notice = store.notice {
+                NoticeCapsule(text: notice)
             }
         }
         .onExitCommand { if selection != nil { selection = nil } }
@@ -169,39 +157,11 @@ struct TaskListView: View {
         } message: {
             Text("启用同步后，删除也会同步到手机。")
         }
-        .sheet(item: $store.editor) { request in
-            TaskEditorSheet(commands: commands, categoryCommands: categoryCommands, draft: request.draft,
-                            onSavedTask: { store.sweep.edited[$0, default: 0] += 1 }) {
-                store.editor = nil
-            }
-            .deadlinerTheme()
-        }
-        .sheet(item: $store.detail, onDismiss: {
-            if let id = editAfterDetail, let draft = commands.draft(for: id) { store.editor = .init(draft: draft) }
-            editAfterDetail = nil
-        }) { request in
-            TaskDetailSheet(taskId: request.id,
-                            task: { id in store.tasks.first { $0.id == id } ?? commands.item(id) },
-                            category: { $0.flatMap { store.categories[$0] } },
-                            commands: commands,
-                            onEdit: {
-                                editAfterDetail = request.id
-                                store.detail = nil
-                            },
-                            onAddToCalendar: { addToCalendar(request.id) },
-                            onShare: {
-                                run {
-                                    try commands.copyShareLink(request.id)
-                                    show(notice: String(localized: "已复制分享链接"))
-                                }
-                            },
-                            onClose: { store.detail = nil })
-            .deadlinerTheme()
-        }
+        .taskSheets(store: store, commands: commands, categoryCommands: categoryCommands)
         .sheet(isPresented: $importingCalendar) {
             CalendarImportSheet(commands: commands, onClose: { importingCalendar = false }) { count in
                 importingCalendar = false
-                show(notice: String(localized: "已从日历导入 \(count) 个任务"))
+                store.show(notice: String(localized: "已从日历导入 \(count) 个任务"))
             }
             .deadlinerTheme()
         }
@@ -222,70 +182,13 @@ struct TaskListView: View {
                                  })
             .deadlinerTheme()
         }
-        .confirmationDialog("确定要删除「\(pendingDelete?.title ?? "")」吗？", isPresented: Binding(
-            get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }
-        )) {
-            Button("删除", role: .destructive) {
-                if let task = pendingDelete { run { try commands.delete(task.id) } }
-                pendingDelete = nil
-            }
-        } message: {
-            Text("启用同步后，删除也会同步到手机。")
-        }
-        .alert("操作失败", isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) {
-            Button("好", role: .cancel) {}
-        } message: {
-            Text(errorMessage ?? "")
-        }
     }
 
     private func actions(for task: TaskItem) -> TaskCard.Actions {
-        TaskCard.Actions(
-            toggleComplete: { run { try commands.toggleComplete(task.id) } },
-            open: {
-                if let draft = commands.draft(for: task.id) { store.editor = .init(draft: draft) }
-            },
-            toggleStar: { run { try commands.setStarred(task.id, !task.isStarred) } },
-            toggleGiveUp: { run { try commands.toggleGiveUp(task.id) } },
-            archive: { run { try commands.archive(task.id) } },
-            delete: { pendingDelete = task },
-            postpone: { amount, hours in run { try commands.postpone(task.id, amount: amount, inHours: hours) } },
-            select: {
-                var current = selection ?? []
-                if current.contains(task.id) { current.remove(task.id) } else { current.insert(task.id) }
-                selection = current
-            },
-            share: {
-                run {
-                    try commands.copyShareLink(task.id)
-                    show(notice: String(localized: "已复制「\(task.title)」的分享链接"))
-                }
-            },
-            detail: { store.detail = .init(id: task.id) },
-            tap: tapOpensDetail ? { store.detail = .init(id: task.id) } : nil,
-            addToCalendar: { addToCalendar(task.id) }
-        )
-    }
-
-    /// 保存到系统日历，结果用底部提示告知。
-    private func addToCalendar(_ id: String) {
-        guard let draft = commands.draft(for: id) else { return }
-        _Concurrency.Task {
-            do {
-                switch try await CalendarBridge.shared.save(draft) {
-                case .saved(let calendar): show(notice: String(localized: "已添加到日历「\(calendar)」"))
-                case .duplicate(let calendar): show(notice: String(localized: "日历「\(calendar)」中已有这个事件"))
-                }
-            } catch {
-                errorMessage = error.localizedDescription
-            }
-        }
-    }
-
-    private func show(notice text: String) {
-        withAnimation { notice = text }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
-            if notice == text { withAnimation { notice = nil } }
+        store.cardActions(for: task, commands: commands, tapOpensDetail: tapOpensDetail) {
+            var current = selection ?? []
+            if current.contains(task.id) { current.remove(task.id) } else { current.insert(task.id) }
+            selection = current
         }
     }
 
@@ -335,15 +238,11 @@ struct TaskListView: View {
     private func batch(_ tasks: [TaskItem]? = nil, _ body: (TaskItem) throws -> Void) {
         for task in tasks ?? selectedTasks {
             do { try body(task) } catch {
-                errorMessage = "「\(task.title)」：\(error.localizedDescription)"
+                store.actionError = "「\(task.title)」：\(error.localizedDescription)"
                 break
             }
         }
         selection = nil
-    }
-
-    private func run(_ body: () throws -> Void) {
-        do { try body() } catch { errorMessage = error.localizedDescription }
     }
 }
 

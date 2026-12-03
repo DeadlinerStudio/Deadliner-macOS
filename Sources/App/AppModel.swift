@@ -9,11 +9,12 @@ import Shared
 @Observable
 final class AppModel {
     enum Page: String, CaseIterable, Identifiable {
-        case tasks, habits, capture, overview, focus, archive, settings
+        case today, tasks, habits, capture, overview, focus, archive, settings
         var id: String { rawValue }
 
         var title: String {
             switch self {
+            case .today: String(localized: "今天")
             case .tasks: String(localized: "任务")
             case .habits: String(localized: "习惯")
             case .capture: String(localized: "灵感")
@@ -26,6 +27,7 @@ final class AppModel {
 
         var systemImage: String {
             switch self {
+            case .today: "sun.max.fill"
             case .tasks: "checklist"
             case .habits: "leaf"
             case .capture: "lightbulb"
@@ -37,7 +39,8 @@ final class AppModel {
         }
     }
 
-    var page: Page = .tasks {
+    /// 打开应用时先看「今天」。
+    var page: Page = .today {
         didSet { if page != oldValue { refreshIfStale(page) } }
     }
     /// 写入后没有立即刷新、切换过去时再读取的页面（见 `refreshAll`）。
@@ -286,8 +289,9 @@ final class AppModel {
         focus.refresh()
     }
 
+    /// 新建任务：在「今天」页时就地打开编辑器，其他页面先切到任务页。
     func newTask() {
-        page = .tasks
+        if page != .today { page = .tasks }
         taskList.editor = .init(draft: TaskDraft())
     }
 

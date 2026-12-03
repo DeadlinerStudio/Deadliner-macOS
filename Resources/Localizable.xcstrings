@@ -1952,6 +1952,16 @@
         }
       }
     },
+    "今天没有日常习惯": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No daily habits today"
+          }
+        }
+      }
+    },
     "今天没有要打卡的习惯": {
       "localizations": {
         "en": {
@@ -1988,6 +1998,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Today's habits"
+          }
+        }
+      }
+    },
+    "今天的习惯都完成了": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All of today's habits are done"
           }
         }
       }
@@ -2800,6 +2820,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Close"
+          }
+        }
+      }
+    },
+    "其他进行中": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Other in progress"
           }
         }
       }
@@ -4793,6 +4823,16 @@
         }
       }
     },
+    "展开": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Expand"
+          }
+        }
+      }
+    },
     "展开完整表单": {
       "localizations": {
         "en": {
@@ -6478,6 +6518,16 @@
         }
       }
     },
+    "收起": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Collapse"
+          }
+        }
+      }
+    },
     "放弃": {
       "localizations": {
         "en": {
@@ -6666,6 +6716,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "New Task (⌘N)"
+          }
+        }
+      }
+    },
+    "新建任务（⌘N）；点箭头新建习惯": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New task (⌘N); click the arrow for a new habit"
           }
         }
       }
@@ -10277,6 +10337,16 @@
         }
       }
     },
+    "读取失败：%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't load: %@"
+          }
+        }
+      }
+    },
     "调整专注时长": {
       "localizations": {
         "en": {
@@ -10661,6 +10731,16 @@
         }
       }
     },
+    "还有 %lld 个待打卡": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld left to check in"
+          }
+        }
+      }
+    },
     "还有 1 天到期": {
       "localizations": {
         "en": {
@@ -10957,6 +11037,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "In progress"
+          }
+        }
+      }
+    },
+    "进行中的任务": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tasks in progress"
           }
         }
       }

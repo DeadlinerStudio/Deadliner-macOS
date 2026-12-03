@@ -46,6 +46,11 @@ final class TaskListStore {
 
     /// 正在查看详情的任务。
     var detail: DetailRequest?
+    /// 卡片操作的界面状态（任务页与「今天」页共用，见 `TaskInteractions.swift`）：
+    /// 等待确认删除的任务、操作失败的提示、底部的简短提示。
+    var pendingDelete: TaskItem?
+    var actionError: String?
+    var notice: String?
 
     struct DetailRequest: Identifiable {
         let id: String

@@ -19,6 +19,9 @@ final class HabitListStore {
     var searchText = ""
     /// 正在打开的习惯编辑器（新建或编辑）。
     var editor: EditorRequest?
+    /// 等待确认删除的习惯与操作失败的提示（习惯页与「今天」页共用，见 `HabitSheets`）。
+    var pendingDelete: HabitItem?
+    var actionError: String?
 
     struct EditorRequest: Identifiable {
         let id = UUID()

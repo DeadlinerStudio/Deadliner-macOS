@@ -6,8 +6,6 @@ struct HabitsView: View {
     let commands: HabitCommands
     let categories: [String: CategoryItem]
 
-    @State private var pendingDelete: HabitItem?
-    @State private var errorMessage: String?
     @AppStorage(CardLayout.storageKey) private var layoutRaw = CardLayout.single.rawValue
     @Environment(\.palette) private var t
 
@@ -29,9 +27,9 @@ struct HabitsView: View {
             searchText: store.searchText,
             onSelectDate: store.select(date:),
             onPrimaryAction: store.applyPrimaryAction,
-            onOpen: open,
-            onArchive: { habit in run { try commands.archive(habit.id) } },
-            onDelete: { pendingDelete = $0 },
+            onOpen: { store.open($0, commands: commands) },
+            onArchive: { store.archive($0, commands: commands) },
+            onDelete: { store.pendingDelete = $0 },
             layout: CardLayout(rawValue: layoutRaw) ?? .single
         )
         .topAtmosphere(t.primary)
@@ -55,32 +53,7 @@ struct HabitsView: View {
                     .help("新建习惯")
             }
         }
-        .sheet(item: $store.editor) { request in
-            HabitEditorSheet(commands: commands, categories: categories.values.sorted { $0.sortOrder < $1.sortOrder }, draft: request.draft) {
-                store.editor = nil
-            }
-            .deadlinerTheme()
-        }
-        .confirmationDialog("确定要删除习惯「\(pendingDelete?.name ?? "")」吗？", isPresented: Binding(
-            get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }
-        ), presenting: pendingDelete) { habit in
-            Button("删除", role: .destructive) { commands.delete(habit.id) }
-        } message: { _ in
-            Text("打卡记录会一并删除。启用同步后，删除也会同步到手机。")
-        }
-        .alert("操作失败", isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) {
-            Button("好", role: .cancel) {}
-        } message: {
-            Text(errorMessage ?? "")
-        }
-    }
-
-    private func open(_ habit: HabitItem) {
-        if let draft = commands.draft(for: habit.id) { store.editor = .init(draft: draft) }
-    }
-
-    private func run(_ body: () throws -> Void) {
-        do { try body() } catch { errorMessage = error.localizedDescription }
+        .habitSheets(store: store, commands: commands, categories: categories)
     }
 }
 
@@ -155,19 +128,8 @@ struct HabitsContent: View {
                     .padding(.leading, 4)
                 LazyVGrid(columns: layout.columns, spacing: MiuixCard.gap) {
                     ForEach(items) { habit in
-                        HabitCard(habit: habit, category: habit.categoryId.flatMap { categories[$0] }) {
-                            onPrimaryAction?(habit)
-                        }
-                        .contentShape(RoundedRectangle(cornerRadius: MiuixRadius.card))
-                        .onTapGesture { onOpen?(habit) }
-                        .contextMenu {
-                            if onOpen != nil {
-                                Button("编辑", systemImage: "pencil") { onOpen?(habit) }
-                                Button("归档", systemImage: "archivebox") { onArchive?(habit) }
-                                Divider()
-                                Button("删除", systemImage: "trash", role: .destructive) { onDelete?(habit) }
-                            }
-                        }
+                        HabitCardRow(habit: habit, category: habit.categoryId.flatMap { categories[$0] },
+                                     onPrimaryAction: onPrimaryAction, onOpen: onOpen, onArchive: onArchive, onDelete: onDelete)
                     }
                 }
             }
@@ -182,6 +144,76 @@ struct HabitsContent: View {
         .foregroundStyle(t.onSurfaceVariant)
         .frame(maxWidth: .infinity)
         .padding(.vertical, 40)
+    }
+}
+
+/// 习惯卡片加上点按编辑与右键菜单（习惯页与「今天」页共用）。
+struct HabitCardRow: View {
+    let habit: HabitItem
+    let category: CategoryItem?
+    var onPrimaryAction: ((HabitItem) -> Void)?
+    var onOpen: ((HabitItem) -> Void)?
+    var onArchive: ((HabitItem) -> Void)?
+    var onDelete: ((HabitItem) -> Void)?
+
+    var body: some View {
+        HabitCard(habit: habit, category: category, onPrimaryAction: onPrimaryAction.map { action in { action(habit) } })
+            .contentShape(RoundedRectangle(cornerRadius: MiuixRadius.card))
+            .onTapGesture { onOpen?(habit) }
+            .contextMenu {
+                if onOpen != nil {
+                    Button("编辑", systemImage: "pencil") { onOpen?(habit) }
+                    Button("归档", systemImage: "archivebox") { onArchive?(habit) }
+                    Divider()
+                    Button("删除", systemImage: "trash", role: .destructive) { onDelete?(habit) }
+                }
+            }
+    }
+}
+
+/// 习惯的编辑器、删除确认与出错提示（习惯页与「今天」页共用）。
+struct HabitSheets: ViewModifier {
+    @Bindable var store: HabitListStore
+    let commands: HabitCommands
+    let categories: [String: CategoryItem]
+
+    func body(content: Content) -> some View {
+        content
+            .sheet(item: $store.editor) { request in
+                HabitEditorSheet(commands: commands, categories: categories.values.sorted { $0.sortOrder < $1.sortOrder }, draft: request.draft) {
+                    store.editor = nil
+                }
+                .deadlinerTheme()
+            }
+            .confirmationDialog("确定要删除习惯「\(store.pendingDelete?.name ?? "")」吗？", isPresented: Binding(
+                get: { store.pendingDelete != nil }, set: { if !$0 { store.pendingDelete = nil } }
+            ), presenting: store.pendingDelete) { habit in
+                Button("删除", role: .destructive) { commands.delete(habit.id) }
+            } message: { _ in
+                Text("打卡记录会一并删除。启用同步后，删除也会同步到手机。")
+            }
+            .alert("操作失败", isPresented: Binding(get: { store.actionError != nil }, set: { if !$0 { store.actionError = nil } })) {
+                Button("好", role: .cancel) {}
+            } message: {
+                Text(store.actionError ?? "")
+            }
+    }
+}
+
+extension View {
+    func habitSheets(store: HabitListStore, commands: HabitCommands, categories: [String: CategoryItem]) -> some View {
+        modifier(HabitSheets(store: store, commands: commands, categories: categories))
+    }
+}
+
+extension HabitListStore {
+    /// 打开习惯的编辑器。
+    func open(_ habit: HabitItem, commands: HabitCommands) {
+        if let draft = commands.draft(for: habit.id) { editor = .init(draft: draft) }
+    }
+
+    func archive(_ habit: HabitItem, commands: HabitCommands) {
+        do { try commands.archive(habit.id) } catch { actionError = error.localizedDescription }
     }
 }
 

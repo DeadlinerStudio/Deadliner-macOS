@@ -235,13 +235,42 @@ final class TaskListSnapshotTests: XCTestCase {
                     .environment(\.palette, tokens).environment(\.colorScheme, scheme),
                 size: NSSize(width: 240, height: 560), scheme: scheme, name: "sidebar-\(scheme == .dark ? "dark" : "light")"
             )
-            for page in [AppModel.Page.tasks, .habits, .settings] {
+            for page in [AppModel.Page.today, .tasks, .habits, .settings] {
                 model.page = page
                 RunLoop.main.run(until: Date().addingTimeInterval(0.6))
                 try capture(
                     MainView(model: model).environment(\.palette, tokens).environment(\.colorScheme, scheme),
                     size: NSSize(width: 1280, height: 760), scheme: scheme,
                     name: "window-\(page.rawValue)-\(scheme == .dark ? "dark" : "light")", titled: true
+                )
+            }
+        }
+    }
+
+    /// 「今天」页：宽窗口左右两栏、窄窗口上下排列（占位数据）。
+    func testRenderTodayPage() throws {
+        func habit(_ id: String, _ name: String, done: Int, target: Int, quantity: Bool = false,
+                   window: HabitItem.GoalWindow = .scheduledDay) -> HabitItem {
+            HabitItem(id: id, name: name, note: "", colorHex: nil, categoryId: id == "h1" ? "c2" : nil, doneCount: done, targetCount: target,
+                      isCompleted: done >= target, canApplyPrimaryAction: true, actionKind: quantity ? .addQuantity : .checkOff,
+                      actionAmount: quantity ? 250 : 1, unit: quantity ? "ml" : nil, goalWindow: window, scheduleKind: .weeklyDays,
+                      weekdaysMask: nil, isDue: true, dueReason: "DUE", hintKind: nil, daysUntil: nil)
+        }
+        let habits = TodayPlan.Habits(
+            daily: [habit("h1", "示例习惯 A", done: 1, target: 1), habit("h2", "示例习惯 B", done: 500, target: 2000, quantity: true),
+                    habit("h3", "示例习惯 C", done: 0, target: 1)],
+            period: [habit("h4", "示例周期目标", done: 1, target: 3, window: .week)]
+        )
+        for scheme in [ColorScheme.light, .dark] {
+            let tokens = scheme == .dark ? DeadlinerPalette.dark : DeadlinerPalette.light
+            for (width, layout) in [(1300.0, CardLayout.single), (720.0, .double)] {
+                try capture(
+                    TodayContent(tasks: sampleTasks, categories: sampleCategories, habits: habits, now: now,
+                                 collapsed: .constant([.notStarted]), layout: layout)
+                        .background(tokens.pageBg)
+                        .environment(\.palette, tokens).environment(\.colorScheme, scheme),
+                    size: NSSize(width: width, height: width > 1000 ? 760 : 1100), scheme: scheme,
+                    name: "today-\(Int(width))-\(scheme == .dark ? "dark" : "light")"
                 )
             }
         }

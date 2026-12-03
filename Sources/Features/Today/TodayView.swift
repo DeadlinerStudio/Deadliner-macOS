@@ -1,0 +1,405 @@
+import SwiftUI
+
+/// 「今天」页的数据整理：进行中的任务按紧急程度分组，习惯只取今天要打卡的。
+/// 只做展示层的筛选与排序，任务状态与习惯是否需要打卡都来自 Core。
+enum TodayPlan {
+    enum Group: String, CaseIterable, Identifiable {
+        case overdue, dueToday, inProgress, notStarted
+        var id: String { rawValue }
+
+        var title: String {
+            switch self {
+            case .overdue: String(localized: "已逾期")
+            case .dueToday: String(localized: "今天到期")
+            case .inProgress: String(localized: "其他进行中")
+            case .notStarted: String(localized: "尚未开始")
+            }
+        }
+    }
+
+    struct TaskGroup: Identifiable, Equatable {
+        let group: Group
+        let tasks: [TaskItem]
+        var id: Group { group }
+    }
+
+    /// 进行中（未完成、未放弃）的任务。今天之内到期的（包括今天晚些时候才开始的）算「今天到期」；
+    /// 开始时间还没到、也不在今天到期的算「尚未开始」。组内标星在前，再按截止时间，没有截止时间的在后。
+    static func groups(_ tasks: [TaskItem], now: Date, calendar: Calendar = .current) -> [TaskGroup] {
+        let endOfToday = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now)) ?? now
+        var buckets: [Group: [TaskItem]] = [:]
+        for task in tasks where task.state == .active {
+            let group: Group
+            if let due = task.dueAt, due < now {
+                group = .overdue
+            } else if let due = task.dueAt, due < endOfToday {
+                group = .dueToday
+            } else if let start = task.startAt, start > now {
+                group = .notStarted
+            } else {
+                group = .inProgress
+            }
+            buckets[group, default: []].append(task)
+        }
+        return Group.allCases.compactMap { group in
+            guard let items = buckets[group], !items.isEmpty else { return nil }
+            return TaskGroup(group: group, tasks: items.sorted(by: order))
+        }
+    }
+
+    private static func order(_ a: TaskItem, _ b: TaskItem) -> Bool {
+        if a.isStarred != b.isStarred { return a.isStarred }
+        let da = a.dueAt ?? .distantFuture, db = b.dueAt ?? .distantFuture
+        if da != db { return da < db }
+        return (a.createdAt ?? .distantPast) < (b.createdAt ?? .distantPast)
+    }
+
+    /// 今天要打卡的习惯。
+    struct Habits: Equatable {
+        var daily: [HabitItem]
+        var period: [HabitItem]
+        var done: Int { daily.filter(\.isCompleted).count }
+        var total: Int { daily.count }
+        var fraction: Double { total > 0 ? Double(done) / Double(total) : 0 }
+        var isEmpty: Bool { daily.isEmpty && period.isEmpty }
+    }
+
+    /// 习惯列表显示的是今天时，取今天需要打卡的日常习惯与周期目标；否则为 nil（正在切回今天）。
+    static func habits(selectedDate: String, daily: [HabitItem], period: [HabitItem], now: Date) -> Habits? {
+        guard selectedDate == HabitDates.string(now) else { return nil }
+        return Habits(daily: daily.filter(\.isDue), period: period.filter(\.isDue))
+    }
+}
+
+/// 「今天」页：进行中的任务与今天要打卡的习惯放在同一页，打开应用时首先看到。
+struct TodayView: View {
+    @Bindable var tasks: TaskListStore
+    @Bindable var habits: HabitListStore
+    let taskCommands: TaskCommands
+    let categoryCommands: CategoryCommands
+    let habitCommands: HabitCommands
+    /// 快速添加与 Lifi AI 的入口（没有时不显示按钮）。
+    var onQuickAdd: (() -> Void)?
+    var onLifi: (() -> Void)?
+
+    @AppStorage(TaskDisplaySettings.tapOpensDetailKey) private var tapOpensDetail = true
+    /// 与任务页相同的单列 / 双列 / 三列设置。
+    @AppStorage(CardLayout.storageKey) private var layoutRaw = CardLayout.single.rawValue
+    /// 收起的任务分组（逗号分隔）；默认收起「尚未开始」。
+    @AppStorage(TodayView.collapsedKey) private var collapsedRaw = TodayPlan.Group.notStarted.rawValue
+    @Environment(\.palette) private var t
+
+    static let collapsedKey = "today.collapsedGroups"
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 60)) { context in
+            TodayContent(
+                tasks: tasks.tasks,
+                categories: tasks.categories,
+                habits: TodayPlan.habits(selectedDate: habits.selectedDate, daily: habits.dailyHabits,
+                                         period: habits.periodGoals, now: context.date),
+                now: context.date,
+                isLoading: tasks.isLoading,
+                errorMessage: tasks.errorMessage ?? habits.errorMessage,
+                taskActions: { tasks.cardActions(for: $0, commands: taskCommands, tapOpensDetail: tapOpensDetail) },
+                onHabitPrimary: habits.applyPrimaryAction,
+                onHabitOpen: { habits.open($0, commands: habitCommands) },
+                onHabitArchive: { habits.archive($0, commands: habitCommands) },
+                onHabitDelete: { habits.pendingDelete = $0 },
+                onNewTask: newTask,
+                collapsed: collapsed,
+                layout: CardLayout(rawValue: layoutRaw) ?? .single,
+                sweep: tasks.sweep
+            )
+            .topAtmosphere(TaskListView.tone(for: tasks.tasks, now: context.date, palette: t))
+            // 跨天时跟到新的一天。
+            .onChange(of: HabitDates.string(context.date)) { followToday() }
+        }
+        .navigationTitle("今天")
+        .navigationSubtitle(Date().formatted(.dateTime.month().day().weekday(.wide)))
+        .toolbar {
+            if let onLifi {
+                ToolbarItem {
+                    Button("Lifi AI", systemImage: "sparkles", action: onLifi)
+                        .help("和 Lifi AI 对话（⌘L）")
+                }
+            }
+            if let onQuickAdd {
+                ToolbarItem {
+                    Button("快速添加", systemImage: "bolt", action: onQuickAdd)
+                        .help("一句话快速添加任务或习惯（⌥⌘N）")
+                }
+            }
+            ToolbarItem {
+                Menu {
+                    Button("新建任务", systemImage: "checklist", action: newTask)
+                    Button("新建习惯", systemImage: "leaf") { habits.editor = .init(draft: HabitDraft()) }
+                } label: {
+                    Label("新建", systemImage: "plus")
+                } primaryAction: {
+                    newTask()
+                }
+                .help("新建任务（⌘N）；点箭头新建习惯")
+            }
+        }
+        .overlay(alignment: .bottom) {
+            if let notice = tasks.notice { NoticeCapsule(text: notice) }
+        }
+        // 习惯列表与习惯页共用：这里总是显示今天（习惯页翻到其他日期后切过来，也回到今天）。
+        .onChange(of: habits.selectedDate, initial: true) { followToday() }
+        // 与任务页相同：离开时进入新的一轮，切回来时卡片播放一次进度动画。
+        .onDisappear { tasks.sweep.generation += 1 }
+        .taskSheets(store: tasks, commands: taskCommands, categoryCommands: categoryCommands)
+        .habitSheets(store: habits, commands: habitCommands, categories: tasks.categories)
+    }
+
+    private var collapsed: Binding<Set<TodayPlan.Group>> {
+        Binding(
+            get: { Set(collapsedRaw.split(separator: ",").compactMap { TodayPlan.Group(rawValue: String($0)) }) },
+            set: { collapsedRaw = TodayPlan.Group.allCases.filter($0.contains).map(\.rawValue).joined(separator: ",") }
+        )
+    }
+
+    private func newTask() { tasks.editor = .init(draft: TaskDraft()) }
+
+    private func followToday() {
+        habits.rollOverIfNeeded()
+        if !HabitDates.isToday(habits.selectedDate) { habits.goToToday() }
+    }
+}
+
+/// 不依赖 Core 的页面主体，便于截图测试。窗口较宽时任务与习惯左右两栏，较窄时上下排列（习惯在上）。
+struct TodayContent: View {
+    let tasks: [TaskItem]
+    let categories: [String: CategoryItem]
+    let habits: TodayPlan.Habits?
+    let now: Date
+    var isLoading = false
+    var errorMessage: String?
+    var taskActions: ((TaskItem) -> TaskCard.Actions)?
+    var onHabitPrimary: ((HabitItem) -> Void)?
+    var onHabitOpen: ((HabitItem) -> Void)?
+    var onHabitArchive: ((HabitItem) -> Void)?
+    var onHabitDelete: ((HabitItem) -> Void)?
+    var onNewTask: (() -> Void)?
+    var collapsed: Binding<Set<TodayPlan.Group>> = .constant([])
+    var layout: CardLayout = .single
+    var sweep = CardSweep()
+    @Environment(\.palette) private var t
+
+    /// 两栏的最小宽度、习惯栏宽度、内容最大宽度，以及任务卡片的最小宽度。
+    static let twoColumnWidth: CGFloat = 860
+    static let habitColumnWidth: CGFloat = 340
+    static let maxWidth: CGFloat = 1400
+    static let minCardWidth: CGFloat = 320
+
+    /// 任务卡片的列数：按任务页的列数设置，放不下时减少。
+    static func taskColumnCount(pageWidth: CGFloat, layout: CardLayout) -> Int {
+        let content = min(pageWidth - 48, maxWidth)
+        let width = pageWidth >= twoColumnWidth ? content - 28 - habitColumnWidth : content
+        let fitting = Int((width + MiuixCard.gap) / (minCardWidth + MiuixCard.gap))
+        return max(1, min(layout.columnCount, fitting))
+    }
+
+    var body: some View {
+        let groups = TodayPlan.groups(tasks, now: now)
+        GeometryReader { proxy in
+            let columns = Array(repeating: GridItem(.flexible(), spacing: MiuixCard.gap),
+                                count: Self.taskColumnCount(pageWidth: proxy.size.width, layout: layout))
+            ScrollView(.vertical) {
+                VStack(alignment: .leading, spacing: 22) {
+                    summary(groups)
+                    if let errorMessage {
+                        Text("读取失败：\(errorMessage)")
+                            .font(.callout)
+                            .foregroundStyle(t.error)
+                    }
+                    if proxy.size.width >= Self.twoColumnWidth {
+                        HStack(alignment: .top, spacing: 28) {
+                            taskColumn(groups, columns: columns).frame(maxWidth: .infinity, alignment: .topLeading)
+                            habitColumn.frame(width: Self.habitColumnWidth)
+                        }
+                    } else {
+                        habitColumn
+                        taskColumn(groups, columns: columns)
+                    }
+                }
+                .readableWidth(Self.maxWidth)
+                .padding(.horizontal, 24)
+                .padding(.top, 16)
+                .padding(.bottom, 100)
+            }
+        }
+        .environment(\.cardSweep, sweep)
+    }
+
+    // MARK: - 概要
+
+    private func summary(_ groups: [TodayPlan.TaskGroup]) -> some View {
+        func count(_ group: TodayPlan.Group) -> Int { groups.first { $0.group == group }?.tasks.count ?? 0 }
+        let active = groups.map(\.tasks.count).reduce(0, +)
+        return HStack(spacing: MiuixCard.gap) {
+            TodayStat(title: String(localized: "已逾期"), value: "\(count(.overdue))",
+                      tint: count(.overdue) > 0 ? t.error : t.onSurfaceVariant)
+            TodayStat(title: String(localized: "今天到期"), value: "\(count(.dueToday))",
+                      tint: count(.dueToday) > 0 ? t.tertiary : t.onSurfaceVariant)
+            TodayStat(title: String(localized: "进行中的任务"), value: "\(active)", tint: t.primary)
+            TodayStat(title: String(localized: "今日习惯"), value: habits.map { "\($0.done)/\($0.total)" } ?? "—",
+                      tint: habits.map { $0.total > 0 && $0.done == $0.total } == true ? t.completedCheck : t.primary)
+        }
+    }
+
+    // MARK: - 任务
+
+    @ViewBuilder
+    private func taskColumn(_ groups: [TodayPlan.TaskGroup], columns: [GridItem]) -> some View {
+        VStack(alignment: .leading, spacing: 16) {
+            if groups.isEmpty {
+                if !isLoading { emptyTasks }
+            } else {
+                ForEach(groups) { entry in
+                    taskSection(entry, columns: columns)
+                }
+            }
+        }
+    }
+
+    private func taskSection(_ entry: TodayPlan.TaskGroup, columns: [GridItem]) -> some View {
+        let isCollapsed = collapsed.wrappedValue.contains(entry.group)
+        return VStack(alignment: .leading, spacing: 8) {
+            Button {
+                withAnimation(.easeOut(duration: 0.2)) {
+                    if isCollapsed { collapsed.wrappedValue.remove(entry.group) } else { collapsed.wrappedValue.insert(entry.group) }
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    Text(entry.group.title)
+                    Text("\(entry.tasks.count)")
+                        .monospacedDigit()
+                        .foregroundStyle(entry.group == .overdue ? t.error : t.onSurfaceVariant.opacity(0.8))
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 10, weight: .bold))
+                        .rotationEffect(.degrees(isCollapsed ? 0 : 90))
+                }
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(t.onSurfaceVariant)
+                .padding(.leading, 4)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(isCollapsed ? "展开" : "收起")
+            if !isCollapsed {
+                LazyVGrid(columns: columns, spacing: MiuixCard.gap) {
+                    ForEach(entry.tasks) { task in
+                        TaskCard(task: task, category: task.categoryId.flatMap { categories[$0] }, now: now,
+                                 actions: taskActions?(task))
+                    }
+                }
+            }
+        }
+    }
+
+    private var emptyTasks: some View {
+        VStack(spacing: 10) {
+            Image(systemName: "checkmark.seal").font(.system(size: 32))
+            Text("没有进行中的任务").font(.callout)
+            if let onNewTask {
+                Button("新建任务", action: onNewTask)
+                    .buttonStyle(.borderedProminent)
+                    .padding(.top, 4)
+            }
+        }
+        .foregroundStyle(t.onSurfaceVariant)
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 40)
+    }
+
+    // MARK: - 习惯
+
+    private var habitColumn: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let habits {
+                habitHeader(habits)
+                if habits.isEmpty {
+                    Text("今天没有需要打卡的习惯")
+                        .font(.callout)
+                        .foregroundStyle(t.onSurfaceVariant)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 24)
+                }
+                habitRows(habits.daily)
+                if !habits.period.isEmpty {
+                    sectionTitle(String(localized: "周期目标")).padding(.top, 8)
+                    habitRows(habits.period)
+                }
+            } else {
+                ProgressView().frame(maxWidth: .infinity, minHeight: 120)
+            }
+        }
+    }
+
+    private func habitHeader(_ habits: TodayPlan.Habits) -> some View {
+        HStack(spacing: 14) {
+            ProgressRing(fraction: habits.fraction, size: 64)
+            VStack(alignment: .leading, spacing: 3) {
+                Text("今日习惯")
+                    .font(.headline)
+                    .foregroundStyle(t.onSurface)
+                Text(habitStatus(habits))
+                    .font(.callout)
+                    .foregroundStyle(t.onSurfaceVariant)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.bottom, 6)
+    }
+
+    private func habitStatus(_ habits: TodayPlan.Habits) -> String {
+        if habits.total == 0 { return String(localized: "今天没有日常习惯") }
+        if habits.done == habits.total { return String(localized: "今天的习惯都完成了") }
+        return String(localized: "还有 \(habits.total - habits.done) 个待打卡")
+    }
+
+    private func habitRows(_ items: [HabitItem]) -> some View {
+        VStack(spacing: MiuixCard.gap) {
+            ForEach(items) { habit in
+                HabitCardRow(habit: habit, category: habit.categoryId.flatMap { categories[$0] },
+                             onPrimaryAction: onHabitPrimary, onOpen: onHabitOpen,
+                             onArchive: onHabitArchive, onDelete: onHabitDelete)
+            }
+        }
+    }
+
+    private func sectionTitle(_ title: String) -> some View {
+        Text(title)
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundStyle(t.onSurfaceVariant)
+            .padding(.leading, 4)
+    }
+}
+
+/// 概要中的一格：数值与说明。
+private struct TodayStat: View {
+    let title: String
+    let value: String
+    let tint: Color
+    @Environment(\.palette) private var t
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(value)
+                .font(.system(size: 24, weight: .bold, design: .rounded))
+                .monospacedDigit()
+                .foregroundStyle(tint)
+                .lineLimit(1)
+            Text(title)
+                .font(.callout)
+                .foregroundStyle(t.onSurfaceVariant)
+                .lineLimit(1)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .background(t.onSurface.opacity(t.isDark ? 0.06 : 0.035), in: RoundedRectangle(cornerRadius: MiuixRadius.card, style: .continuous))
+    }
+}

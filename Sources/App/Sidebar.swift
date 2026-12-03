@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 系统侧栏：任务 / 习惯｜专注 / 归档｜设置，底部显示同步状态。
+/// 系统侧栏：今天 / 任务 / 习惯 / 灵感｜概览 / 专注 / 归档｜设置，底部显示同步状态。
 struct Sidebar: View {
     @Binding var page: AppModel.Page
     /// 底部的同步状态；为 nil 时不显示。
@@ -17,7 +17,7 @@ struct Sidebar: View {
     @State private var hoveringProfile = false
 
     private static let groups: [(title: String?, pages: [AppModel.Page])] = [
-        (nil, [.tasks, .habits, .capture]),
+        (nil, [.today, .tasks, .habits, .capture]),
         (String(localized: "记录"), [.overview, .focus, .archive]),
         (nil, [.settings]),
     ]
@@ -171,6 +171,7 @@ extension AppModel.Page {
     /// 侧栏图标方块的颜色，每页一种。
     var tint: Color {
         switch self {
+        case .today: .yellow
         case .tasks: .blue
         case .habits: .green
         case .capture: .orange
