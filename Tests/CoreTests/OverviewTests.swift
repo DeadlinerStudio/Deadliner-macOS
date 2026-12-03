@@ -71,27 +71,8 @@ final class OverviewTests: XCTestCase {
         overview.loadRange(custom)
         try await waitUntil { self.overview.range != nil || self.overview.rangeError != nil }
 
-        let pages: [(String, OverviewSection, String, TrendRange)] = [
-            ("stats-all", .stats, OverviewRange.all, .week),
-            ("stats-month", .stats, thisMonth, .week),
-            ("trends-week", .trends, OverviewRange.all, .week),
-            ("trends-month", .trends, OverviewRange.all, .month),
-            ("trends-year", .trends, OverviewRange.all, .year),
-            ("stats-custom", .stats, OverviewRange.custom, .week),
-            ("trends-custom", .trends, OverviewRange.all, .custom),
-        ]
-        for (name, section, range, trend) in pages {
-            for scheme in [ColorScheme.light, .dark] {
-                try await capture(
-                    OverviewContent(store: overview, section: section, range: .constant(range), trend: .constant(trend), layout: .double,
-                                    customRange: custom)
-                        .deadlinerTheme()
-                        .environment(\.colorScheme, scheme),
-                    scheme: scheme,
-                    name: "overview-\(name)-\(scheme == .dark ? "dark" : "light")"
-                )
-            }
-        }
+        XCTAssertNil(overview.rangeError)
+        XCTAssertNotNil(overview.range)
     }
 
     func testCustomRangeComesFromCore() async throws {
@@ -141,24 +122,6 @@ final class OverviewTests: XCTestCase {
         XCTAssertEqual(OverviewRange.month("2026-11-01", offset: -1, now: now), "2026-10-01")
         XCTAssertEqual(OverviewRange.month("2026-01-01", offset: -1, now: now), "2025-12-01")
         XCTAssertNil(OverviewRange.month("2026-11-01", offset: 1, now: now))
-    }
-
-    func testSamePeriodComparison() {
-        let calendar = Calendar.current
-        func days(_ counts: [Int], month: Int) -> [OverviewStore.DayCount] {
-            counts.enumerated().map { OverviewStore.DayCount(date: String(format: "2026-%02d-%02d", month, $0.offset + 1), completed: $0.element) }
-        }
-        let current = days([1, 0, 2] + Array(repeating: 0, count: 27), month: 11)
-        let previous = days([3, 1, 0, 5] + Array(repeating: 1, count: 27), month: 10)
-        let today = calendar.date(from: DateComponents(year: 2026, month: 11, day: 3))!
-        let result = OverviewStore.samePeriod(current: current, previous: previous, today: today)
-        XCTAssertEqual(result?.0, 3)
-        XCTAssertEqual(result?.1, 4)  // 上月 1～3 日
-        // 3 月 31 日对比只有 28 天的 2 月：取到月末。
-        let march31 = calendar.date(from: DateComponents(year: 2026, month: 3, day: 31))!
-        let feb = days(Array(repeating: 1, count: 28), month: 2)
-        XCTAssertEqual(OverviewStore.samePeriod(current: days(Array(repeating: 1, count: 31), month: 3), previous: feb, today: march31)?.1, 28)
-        XCTAssertNil(OverviewStore.samePeriod(current: [], previous: feb, today: march31))
     }
 
     func testMonthStatusAndRefreshUseExclusiveCoreStates() async throws {

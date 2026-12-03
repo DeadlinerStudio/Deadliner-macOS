@@ -151,8 +151,6 @@ final class OverviewStore {
     private(set) var focusMonth: FocusRange?
     private(set) var focusCustom: FocusRange?
     private(set) var focusLast30: FocusRange?
-    /// 上个月每天的完成数（用于「较上月同期」）。
-    private(set) var previousMonthDaily: [DayCount] = []
     /// 工作台所选区间的专注。
     private(set) var focusInterval: FocusRange?
     /// 所选月份 / 区间内完成的任务按完成时机的数量（Mac 端推算，见 `CompletionTiming`）。
@@ -254,14 +252,6 @@ final class OverviewStore {
         if let start = OverviewDates.date(monthStart),
            let end = Calendar.current.date(byAdding: DateComponents(month: 1, day: -1), to: start) {
             focusMonth = focusRange(DateRange(start: start, end: end))
-        }
-        previousMonthDaily = []
-        if let previous = OverviewRange.month(monthStart, offset: -1) {
-            bridge?.loadMonth(monthStart: previous, onState: { [weak self] state in
-                MainActor.assumeIsolated {
-                    self?.previousMonthDaily = state.daily.map { DayCount(date: $0.date, completed: Int($0.completedCount), overdue: Int($0.overdueCount)) }
-                }
-            }, onError: { _ in })
         }
         comparisonError = nil
         monthLoading = true
@@ -473,17 +463,5 @@ final class OverviewStore {
             previousOverdueTasks: Int(m.previousOverdueTasks),
             completedTitles: titles
         )
-    }
-}
-
-extension OverviewStore {
-    /// 「较上月同期」：本月 1 日到今天的完成数，与上月 1 日到同一日期（上月没有这天时取月末）比较。
-    /// 只用于当前月份；返回 (本月, 上月同期)。
-    static func samePeriod(current: [DayCount], previous: [DayCount], today: Date, calendar: Calendar = .current) -> (Int, Int)? {
-        guard !current.isEmpty, !previous.isEmpty else { return nil }
-        let day = calendar.component(.day, from: today)
-        let thisMonth = current.prefix(day).map(\.completed).reduce(0, +)
-        let lastMonth = previous.prefix(min(day, previous.count)).map(\.completed).reduce(0, +)
-        return (thisMonth, lastMonth)
     }
 }

@@ -59,13 +59,25 @@ struct LifiToolExecutor {
         case let tool as ToolCall.CreateHabit:
             let name = tool.name.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !name.isEmpty else { return failure("create_habit", "INVALID_ARGS", String(localized: "create_habit 需要非空习惯名称")) }
-            let item = HabitItemPayload(id: nil, name: name, period: tool.period, timesPerPeriod: max(1, Int(tool.timesPerPeriod)),
-                                        goalType: tool.goalType, totalTarget: tool.totalTarget.map { Int(truncating: $0) })
+            let lifetime = tool.goal.window.name == "LIFETIME"
+            let item = HabitItemPayload(id: nil, name: name, period: Self.period(tool), timesPerPeriod: max(1, Int(tool.goal.targetCount)),
+                                        goalType: lifetime ? "TOTAL" : "PER_PERIOD", totalTarget: lifetime ? Int(tool.goal.targetCount) : nil)
             return encode("create_habit", CreateHabitPayload(ok: true, habit: item, createdHabits: [item], items: [.init(ok: true, item: item, message: nil)],
                                                              summary: .init(total: 1, success: 1, failed: 0), pendingUserConfirmation: true),
                           message: String(localized: "已生成习惯草案，请确认是否创建"))
         default:
             return failure("unknown", "UNSUPPORTED_TOOL", String(localized: "Lifi 请求了未支持的工具"))
+        }
+    }
+
+    /// 回传给模型的旧版周期名（与 iOS 的结果格式相同），由新的 schedule / goal 推出，与 Core 的兼容字段规则一致。
+    static func period(_ tool: ToolCall.CreateHabit) -> String {
+        if tool.schedule.kind.name == "ONCE" { return "ONCE" }
+        if tool.schedule.algorithmKey == HabitAlgorithms.shared.EBBINGHAUS_CLASSIC_V1 { return "EBBINGHAUS" }
+        switch tool.goal.window.name {
+        case "WEEK": return "WEEKLY"
+        case "MONTH": return "MONTHLY"
+        default: return "DAILY"
         }
     }
 
@@ -115,7 +127,7 @@ struct LifiToolExecutor {
     private func readHabits(keywords: [String]) -> Result {
         let words = keywords.map { $0.trimmingCharacters(in: .whitespaces).lowercased() }.filter { !$0.isEmpty }
         let habits = database.habits.list().filter { habit in
-            !habit.isDeleted && (words.isEmpty || words.allSatisfy { "\(habit.name) \(habit.description_)".lowercased().contains($0) })
+            !habit.isDeleted && (words.isEmpty || words.allSatisfy { "\(habit.name) \(habit.description_ ?? "")".lowercased().contains($0) })
         }
         let payload = ReadHabitsPayload(
             habits: habits.map { HabitDigest(id: $0.uid, name: $0.name, period: $0.goal.window.name, timesPerPeriod: Int($0.goal.targetCount),
