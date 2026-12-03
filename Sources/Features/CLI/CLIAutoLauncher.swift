@@ -24,7 +24,7 @@ final class CLIAutoLauncher {
                                                          appropriateFor: nil, create: false)
             let file = directory.appendingPathComponent("deadliner-readonly")
             guard FileManager.default.isExecutableFile(atPath: file.path) else {
-                failed("未配置自动启动，可手动输入连接码。")
+                failed(String(localized: "未配置自动启动，可手动输入连接码。"))
                 return
             }
             let task = try NSUserUnixTask(url: file)
@@ -37,7 +37,7 @@ final class CLIAutoLauncher {
                 Task { @MainActor in
                     guard let self, self.generation == id else { return }
                     self.stop()
-                    failed("自动启动的 CLI 服务已退出。可重试或手动连接。")
+                    failed(String(localized: "自动启动的 CLI 服务已退出。可重试或手动连接。"))
                 }
             }
             let stream = output.fileHandleForReading
@@ -58,18 +58,18 @@ final class CLIAutoLauncher {
                 } catch {
                     guard let self, self.generation == id else { return }
                     self.stop()
-                    failed("CLI 未返回有效连接码，可手动连接。")
+                    failed(String(localized: "CLI 未返回有效连接码，可手动连接。"))
                 }
             }
             timeout = Task { [weak self] in
                 do { try await Task.sleep(for: .seconds(8)) } catch { return }
                 guard let self, self.generation == id else { return }
                 self.stop()
-                failed("自动启动超时，可重试或手动连接。")
+                failed(String(localized: "自动启动超时，可重试或手动连接。"))
             }
         } catch {
             stop()
-            failed("无法启动 CLI，可手动输入连接码。")
+            failed(String(localized: "无法启动 CLI，可手动输入连接码。"))
         }
     }
 

@@ -201,15 +201,32 @@ final class OverviewTests: XCTestCase {
         overview.loadMonth(OverviewPeriod.key(OverviewPeriod.month()))
         try await waitUntil { !self.overview.isLoading && !self.overview.monthLoading }
         for tab in OverviewTab.allCases {
-            UserDefaults.standard.set(tab.rawValue, forKey: "overview.desktop.tab")
+            UserDefaults.standard.set(tab.rawValue, forKey: OverviewStorage.tabKey)
             for width in [640.0, 1450.0] {
                 try await capture(NavigationStack { OverviewWorkbench(store: overview) }.deadlinerTheme(), scheme: .light,
                             name: "desktop-\(tab.rawValue)-\(Int(width))", width: width)
             }
         }
-        UserDefaults.standard.set(OverviewTab.dashboard.rawValue, forKey: "overview.desktop.tab")
+        UserDefaults.standard.set(OverviewTab.dashboard.rawValue, forKey: OverviewStorage.tabKey)
         try await capture(NavigationStack { OverviewWorkbench(store: overview) }.deadlinerTheme().environment(\.colorScheme, .dark),
                     scheme: .dark, name: "desktop-dashboard-dark", width: 1450)
+    }
+
+    func testOldChineseOverviewSettingsMigrateToStableIdentifiers() throws {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "overview-migration-\(UUID().uuidString)"))
+        defaults.set("趋势分析", forKey: OverviewStorage.tabKey)
+        defaults.set("历史统计,今日概况", forKey: OverviewStorage.taskOrderKey)
+        defaults.set("专注时长,每日完成,已删除的卡片", forKey: OverviewStorage.trendOrderKey)
+        OverviewStorage.migrate(defaults)
+        XCTAssertEqual(defaults.string(forKey: OverviewStorage.tabKey), OverviewTab.trends.rawValue)
+        let tasks: [OverviewTaskCard] = OverviewStorage.order(defaults.string(forKey: OverviewStorage.taskOrderKey) ?? "")
+        XCTAssertEqual(tasks, [.history, .today, .timeOfDay])
+        let trends: [OverviewTrendCard] = OverviewStorage.order(defaults.string(forKey: OverviewStorage.trendOrderKey) ?? "")
+        XCTAssertEqual(trends, [.focus, .daily, .annual, .monthly, .weekly])
+        // 已经是新标识时不再改动；空设置按默认顺序。
+        OverviewStorage.migrate(defaults)
+        XCTAssertEqual(defaults.string(forKey: OverviewStorage.tabKey), OverviewTab.trends.rawValue)
+        XCTAssertEqual(OverviewStorage.order("") as [OverviewTaskCard], OverviewTaskCard.allCases)
     }
 
     func testAIErrorReturnsToSwiftWithoutNetworkOrCrash() async throws {

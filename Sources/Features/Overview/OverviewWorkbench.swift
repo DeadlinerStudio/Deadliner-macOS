@@ -1,19 +1,109 @@
 import SwiftUI
 import Charts
 
+/// 概览的分区。原始值保存在设置里（`overview.desktop.tab`），与界面语言无关。
 enum OverviewTab: String, CaseIterable, Identifiable {
-    case dashboard = "总览", tasks = "任务统计", trends = "趋势分析", review = "月度复盘"
+    case dashboard, tasks, trends, review
     var id: String { rawValue }
-    /// 原始值是保存在设置里的标识，显示时按界面语言翻译。
-    var title: String { String(localized: String.LocalizationValue(rawValue)) }
+    var title: String {
+        switch self {
+        case .dashboard: String(localized: "总览")
+        case .tasks: String(localized: "任务统计")
+        case .trends: String(localized: "趋势分析")
+        case .review: String(localized: "月度复盘")
+        }
+    }
+}
+
+/// 任务统计的时间范围。
+enum OverviewScope: String, CaseIterable, Identifiable {
+    case selectedMonth, last30Days, thisYear, custom, allTime
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .selectedMonth: String(localized: "所选月")
+        case .last30Days: String(localized: "近30天")
+        case .thisYear: String(localized: "本年")
+        case .custom: String(localized: "自定义")
+        case .allTime: String(localized: "全部时间")
+        }
+    }
+}
+
+/// 「全部时间」下可排序的卡片（顺序保存在 `overview.desktop.taskOrder`）。
+enum OverviewTaskCard: String, CaseIterable, Identifiable {
+    case today, timeOfDay, history
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .today: String(localized: "今日概况")
+        case .timeOfDay: String(localized: "完成时间分布")
+        case .history: String(localized: "历史统计")
+        }
+    }
+}
+
+/// 趋势分析中可排序的卡片（顺序保存在 `overview.desktop.trendOrder`）。
+enum OverviewTrendCard: String, CaseIterable, Identifiable {
+    case annual, daily, monthly, weekly, focus
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .annual: String(localized: "年度贡献")
+        case .daily: String(localized: "每日完成")
+        case .monthly: String(localized: "每月趋势")
+        case .weekly: String(localized: "每周完成")
+        case .focus: String(localized: "专注时长")
+        }
+    }
+}
+
+/// 概览设置的保存与读取。
+enum OverviewStorage {
+    static let tabKey = "overview.desktop.tab"
+    static let taskOrderKey = "overview.desktop.taskOrder"
+    static let trendOrderKey = "overview.desktop.trendOrder"
+
+    /// 保存的顺序（逗号分隔）：去掉不认识的项，缺少的按默认顺序补在后面。
+    static func order<Card: RawRepresentable & CaseIterable>(_ raw: String) -> [Card] where Card.RawValue == String {
+        var saved: [Card] = []
+        for card in raw.components(separatedBy: ",").compactMap(Card.init(rawValue:)) where !saved.contains(where: { $0.rawValue == card.rawValue }) {
+            saved.append(card)
+        }
+        return saved + Card.allCases.filter { card in !saved.contains { $0.rawValue == card.rawValue } }
+    }
+
+    static func raw<Card: RawRepresentable>(_ order: [Card]) -> String where Card.RawValue == String {
+        order.map(\.rawValue).joined(separator: ",")
+    }
+
+    /// 早期版本用中文名作标识；启动时换成英文标识，保留用户选过的分区与卡片顺序。
+    static func migrate(_ defaults: UserDefaults = .standard) {
+        let names: [String: String] = [
+            "总览": OverviewTab.dashboard.rawValue, "任务统计": OverviewTab.tasks.rawValue,
+            "趋势分析": OverviewTab.trends.rawValue, "月度复盘": OverviewTab.review.rawValue,
+            "今日概况": OverviewTaskCard.today.rawValue, "完成时间分布": OverviewTaskCard.timeOfDay.rawValue,
+            "历史统计": OverviewTaskCard.history.rawValue,
+            "年度贡献": OverviewTrendCard.annual.rawValue, "每日完成": OverviewTrendCard.daily.rawValue,
+            "每月趋势": OverviewTrendCard.monthly.rawValue, "每周完成": OverviewTrendCard.weekly.rawValue,
+            "专注时长": OverviewTrendCard.focus.rawValue,
+        ]
+        if let tab = defaults.string(forKey: tabKey), let migrated = names[tab] { defaults.set(migrated, forKey: tabKey) }
+        for key in [taskOrderKey, trendOrderKey] {
+            guard let raw = defaults.string(forKey: key) else { continue }
+            let items = raw.components(separatedBy: ",")
+            guard items.contains(where: { names[$0] != nil }) else { continue }
+            defaults.set(items.map { names[$0] ?? $0 }.joined(separator: ","), forKey: key)
+        }
+    }
 }
 
 struct OverviewWorkbench: View {
     let store: OverviewStore
-    @AppStorage("overview.desktop.tab") private var tab = OverviewTab.dashboard
+    @AppStorage(OverviewStorage.tabKey) private var tab = OverviewTab.dashboard
     @State private var selectedMonth = OverviewPeriod.month()
-    @State private var scope = "所选月"
-    @AppStorage("overview.desktop.taskOrder") private var taskOrderRaw = "今日概况,完成时间分布,历史统计"
+    @State private var scope = OverviewScope.selectedMonth
+    @AppStorage(OverviewStorage.taskOrderKey) private var taskOrderRaw = ""
     @State private var start = OverviewPeriod.month()
     @State private var end = Date()
     @State private var draftStart = OverviewPeriod.month()
@@ -130,7 +220,7 @@ struct OverviewWorkbench: View {
                     } else { ProgressView("加载同期数据…").controlSize(.small) }
                 }
                 Spacer()
-                Button("任务统计") { tab = .tasks; scope = "所选月"; loadRange() }
+                Button("任务统计") { tab = .tasks; scope = .selectedMonth; loadRange() }
             }
             OverviewHistoryCard(history: detail.distribution, title: String(localized: "所选月成果"), subtitle: String(localized: "完成活动与当前状态"),
                                 completedTiming: store.monthTiming)
@@ -169,11 +259,11 @@ struct OverviewWorkbench: View {
             Text("任务统计").font(.title2.bold())
             Spacer()
             Picker("范围", selection: $scope) {
-                ForEach(["所选月", "近30天", "本年", "自定义", "全部时间"], id: \.self) { Text(LocalizedStringKey($0)) }
+                ForEach(OverviewScope.allCases) { Text($0.title).tag($0) }
             }.frame(width: 180).onChange(of: scope) { loadRange() }
         }
-        if scope == "所选月" { monthControls }
-        if scope == "自定义" {
+        if scope == .selectedMonth { monthControls }
+        if scope == .custom {
             HStack {
                 Text("开始").foregroundStyle(.secondary)
                 DeadlinerDatePicker(selection: $draftStart, components: .date, in: .through(Date()))
@@ -183,19 +273,19 @@ struct OverviewWorkbench: View {
             }
         }
         if let rangeError { OverviewError(message: rangeError, retry: loadRange) }
-        if scope == "全部时间" {
+        if scope == .allTime {
             if let error = store.errorMessage { OverviewError(message: error, retry: refresh) }
             else {
                 Menu("卡片排序") {
-                    ForEach(taskOrder, id: \.self) { name in
-                        Button("将「\(String(localized: String.LocalizationValue(name)))」置顶") { taskOrderRaw = ([name] + taskOrder.filter { $0 != name }).joined(separator: ",") }
+                    ForEach(taskOrder) { card in
+                        Button("将「\(card.title)」置顶") { taskOrderRaw = OverviewStorage.raw([card] + taskOrder.filter { $0 != card }) }
                     }
                 }
-                ForEach(taskOrder, id: \.self) { name in
-                    switch name {
-                    case "今日概况": OverviewTodayCard(today: store.today)
-                    case "完成时间分布": OverviewPeriodCard(periods: store.periods)
-                    default: OverviewHistoryCard(history: store.history, title: String(localized: "历史统计"), subtitle: String(localized: "全部时间"))
+                ForEach(taskOrder) { card in
+                    switch card {
+                    case .today: OverviewTodayCard(today: store.today)
+                    case .timeOfDay: OverviewPeriodCard(periods: store.periods)
+                    case .history: OverviewHistoryCard(history: store.history, title: String(localized: "历史统计"), subtitle: String(localized: "全部时间"))
                     }
                 }
             }
@@ -227,15 +317,15 @@ struct OverviewWorkbench: View {
     private var rangePhrase: String {
         let calendar = OverviewPeriod.calendar
         switch scope {
-        case "所选月": return Self.monthPhrase(selectedMonth)
-        case "近30天": return String(localized: "近30天")
-        case "本年": return String(localized: "\(calendar.component(.year, from: Date()))年")
-        case "自定义":
+        case .selectedMonth: return Self.monthPhrase(selectedMonth)
+        case .last30Days: return String(localized: "近30天")
+        case .thisYear: return String(localized: "\(calendar.component(.year, from: Date()))年")
+        case .custom:
             let thisYear = calendar.component(.year, from: Date())
             let sameYear = calendar.component(.year, from: start) == thisYear && calendar.component(.year, from: end) == thisYear
             let format = sameYear ? String(localized: "M月d日") : String(localized: "yyyy年M月d日")
             return "\(OverviewDates.label(OverviewPeriod.key(start), format))–\(OverviewDates.label(OverviewPeriod.key(end), format))"
-        default: return String(localized: "全部时间")
+        case .allTime: return String(localized: "全部时间")
         }
     }
 
@@ -251,16 +341,12 @@ struct OverviewWorkbench: View {
         Dictionary((store.focusMonth?.daily ?? []).map { ($0.start, $0.seconds) }, uniquingKeysWith: +)
     }
 
-    private var taskOrder: [String] {
-        let valid = ["今日概况", "完成时间分布", "历史统计"]
-        let saved = taskOrderRaw.components(separatedBy: ",").filter { valid.contains($0) }
-        return saved + valid.filter { !saved.contains($0) }
-    }
+    private var taskOrder: [OverviewTaskCard] { OverviewStorage.order(taskOrderRaw) }
 
     private func changeMonth(_ offset: Int) { selectedMonth = OverviewPeriod.shift(selectedMonth, months: offset); selectMonth() }
     private func selectMonth() {
         store.loadMonth(OverviewPeriod.key(selectedMonth))
-        if scope == "所选月" { loadRange() }
+        if scope == .selectedMonth { loadRange() }
     }
     private func refresh() { store.refresh(); loadRange(); loadInsight() }
     /// 读取所选月份已保存的洞察。只有最近一个完整月会自动生成（与之前相同）；
@@ -273,12 +359,11 @@ struct OverviewWorkbench: View {
         let calendar = OverviewPeriod.calendar
         let today = calendar.startOfDay(for: Date())
         switch scope {
-        case "所选月": start = selectedMonth; end = calendar.date(byAdding: .day, value: -1, to: OverviewPeriod.shift(selectedMonth, months: 1))!
-        case "近30天": start = calendar.date(byAdding: .day, value: -29, to: today)!; end = today
-        case "本年": start = calendar.date(from: calendar.dateComponents([.year], from: today))!; end = today
-        case "全部时间": return
-        case "自定义": start = draftStart; end = draftEnd
-        default: break
+        case .selectedMonth: start = selectedMonth; end = calendar.date(byAdding: .day, value: -1, to: OverviewPeriod.shift(selectedMonth, months: 1))!
+        case .last30Days: start = calendar.date(byAdding: .day, value: -29, to: today)!; end = today
+        case .thisYear: start = calendar.date(from: calendar.dateComponents([.year], from: today))!; end = today
+        case .allTime: return
+        case .custom: start = draftStart; end = draftEnd
         }
         let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: start), to: calendar.startOfDay(for: end)).day ?? -1
         guard days >= 0 && days < 3660 else { rangeError = String(localized: "请选择 1 至 3660 天的有效日期范围"); return }
@@ -349,12 +434,8 @@ struct OverviewActivityChart: View {
 struct OverviewTrendWorkspace: View {
     let store: OverviewStore
     let columns: Int
-    @AppStorage("overview.desktop.trendOrder") private var orderRaw = "年度贡献,每日完成,每月趋势,每周完成"
-    private var order: [String] {
-        let valid = ["年度贡献", "每日完成", "每月趋势", "每周完成", "专注时长"]
-        let saved = orderRaw.components(separatedBy: ",").filter { valid.contains($0) }
-        return saved + valid.filter { !saved.contains($0) }
-    }
+    @AppStorage(OverviewStorage.trendOrderKey) private var orderRaw = ""
+    private var order: [OverviewTrendCard] { OverviewStorage.order(orderRaw) }
     var body: some View {
         HStack {
             VStack(alignment: .leading) {
@@ -363,23 +444,23 @@ struct OverviewTrendWorkspace: View {
             }
             Spacer()
             Menu("卡片排序") {
-                ForEach(order, id: \.self) { name in
-                    Button("将「\(String(localized: String.LocalizationValue(name)))」置顶") { orderRaw = ([name] + order.filter { $0 != name }).joined(separator: ",") }
+                ForEach(order) { card in
+                    Button("将「\(card.title)」置顶") { orderRaw = OverviewStorage.raw([card] + order.filter { $0 != card }) }
                 }
             }
         }
         if let error = store.errorMessage { OverviewError(message: error) { store.refresh() } }
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), alignment: .top), count: min(columns, 2)), spacing: 18) {
-        ForEach(order, id: \.self) { name in
-            switch name {
-            case "年度贡献":
+        ForEach(order) { card in
+            switch card {
+            case .annual:
                 if store.annualLoading { ProgressView("加载年度贡献…") }
                 else if let error = store.annualError { OverviewError(message: error) { store.refresh() } }
                 else { OverviewHeatmapCard(days: store.annual, focus: store.annualFocus) }
-            case "每日完成": OverviewDailyCard(days: store.daily)
-            case "每月趋势": OverviewMonthlyCard(months: store.monthly, timings: store.monthTimings)
-            case "专注时长": OverviewFocusBarsCard(points: store.focusLast30?.daily ?? [], subtitle: String(localized: "近 30 天"), unit: .day)
-            default: OverviewWeeklyCard(weeks: store.weekly)
+            case .daily: OverviewDailyCard(days: store.daily)
+            case .monthly: OverviewMonthlyCard(months: store.monthly, timings: store.monthTimings)
+            case .focus: OverviewFocusBarsCard(points: store.focusLast30?.daily ?? [], subtitle: String(localized: "近 30 天"), unit: .day)
+            case .weekly: OverviewWeeklyCard(weeks: store.weekly)
             }
         }
         }

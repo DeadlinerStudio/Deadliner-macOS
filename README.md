@@ -18,6 +18,7 @@ Liquid Glass 与侧栏下的顶部浮光需要 macOS 26；更早的系统使用�
 
 ## 功能
 
+- **今天**（打开应用时的首页）：进行中的任务按已逾期、今天到期、其他进行中、尚未开始分组，旁边是今天要打卡的习惯与周期目标
 - **任务**：新建、编辑、完成、放弃、归档、删除、标星、延期；子任务与分类
 - **列表**：单列 / 双列 / 三列；搜索（含归档中的匹配）、按分类筛选、排序
 - **多选操作**：工具栏「选择」或按住 ⌘ 点按卡片，批量完成、归档、删除
@@ -62,7 +63,7 @@ Liquid Glass 与侧栏下的顶部浮光需要 macOS 26；更早的系统使用�
 3. 点工具栏的 **+** 或按 ⌘N 新建任务；悬停在卡片上可以完成，右键菜单里有更多操作。
 4. 在 **设置 → 通知** 中开启提醒，在 **设置 → 菜单栏** 中自定义菜单栏图标与面板。
 
-快捷键：⌘N 新建任务、⌥⌘N 快速添加、⌘L Lifi AI、⌘F 搜索、⌘R 立即同步、⇧⌘V 从剪贴板导入分享链接、⌘1～⌘7 切换页面、⌘, 设置；概览中 ⌘← / ⌘→ 切换月份。
+快捷键：⌘N 新建任务、⌥⌘N 快速添加、⌘L Lifi AI、⌘F 搜索、⌘R 立即同步、⇧⌘V 从剪贴板导入分享链接、⌘1～⌘8 切换页面、⌘, 设置；概览中 ⌘← / ⌘→ 切换月份。
 
 ## 从源码构建
 
@@ -87,13 +88,11 @@ IDE 会读取 GitHub CLI 已保存的登录。也可通过环境变量 `GHCR_USE
 
 - 默认构建校验 `core-package.lock.json` 中的版本和 SHA-256。
 - 本地调试 Core 可设置 `DEADLINER_CORE_SOURCE=local`，安装 JDK 21。此模式下 Core 位置默认为 `../DeadlinerCore`，可以用 `DEADLINER_CORE_DIR` 指定。
-- 需要包含以下改动的 Core（已向 DeadlinerCore 的 `byos` 分支提交 PR，合并前请使用包含它们的分支）：
-  - [#1](https://github.com/DeadlinerStudio/DeadlinerCore/pull/1)：4 个 `Ios*StateBridge` 从 `iosMain` 移到 `appleMain`，供 macOS 使用
-  - [#2](https://github.com/DeadlinerStudio/DeadlinerCore/pull/2)：`BackupService.restore` 声明 `@Throws`，导入无效备份时报错而不退出
-  - [#3](https://github.com/DeadlinerStudio/DeadlinerCore/pull/3)：防止同步时分类被「未命名分类」覆盖
-  - [#4](https://github.com/DeadlinerStudio/DeadlinerCore/pull/4)：按日期范围读取概览统计（`loadRange`），用于自定义时间段
-  - [#6](https://github.com/DeadlinerStudio/DeadlinerCore/pull/6)：`IosLifiCore`、`IosQuickAddBridge` 从 `iosMain` 移到 `appleMain`，并允许传入完整的 `AIConfig`，供 macOS 使用 Lifi AI
-  - [#7](https://github.com/DeadlinerStudio/DeadlinerCore/pull/7)：macOS 的 Core 日志写入诊断文件（原来输出到被丢弃的标准输出）；同步时云端已是最新就不再重复上传
+- Mac 端依赖的 Core 改动都已合并到 DeadlinerCore 的 `main` 分支，组织发布的 Core 包已包含：
+  `Ios*StateBridge`、`IosLifiCore`、`IosQuickAddBridge` 移到 `appleMain` 供 macOS 使用（[#1](https://github.com/DeadlinerStudio/DeadlinerCore/pull/1)、[#6](https://github.com/DeadlinerStudio/DeadlinerCore/pull/6)），
+  导入无效备份时报错而不退出（[#2](https://github.com/DeadlinerStudio/DeadlinerCore/pull/2)），同步时不再用「未命名分类」覆盖分类（[#3](https://github.com/DeadlinerStudio/DeadlinerCore/pull/3)），
+  按日期范围读取概览统计（[#4](https://github.com/DeadlinerStudio/DeadlinerCore/pull/4)），Core 日志写入诊断文件、云端已是最新时不重复上传（[#7](https://github.com/DeadlinerStudio/DeadlinerCore/pull/7)）。
+  升级 Core 时把新版本号与 manifest 摘要一起写入 `core-package.lock.json`。
 - 私有包中的预编译 Framework 已包含 LiFi。在源码模式下，`DEADLINER_LIFI_MODE=private` 使用已安装的私有实现，`stub` 可在只有公共 Core 源码的工作区编译。
 - 构建前可统一设置：
 

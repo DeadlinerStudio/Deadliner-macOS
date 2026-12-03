@@ -861,6 +861,16 @@
         }
       }
     },
+    "CLI 未返回有效连接码，可手动连接。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The CLI didn't return a valid connection code. You can connect manually."
+          }
+        }
+      }
+    },
     "Core": {},
     "Deadliner": {},
     "Deadliner · 月度复盘": {
@@ -5365,6 +5375,16 @@
         }
       }
     },
+    "已连接 · %lld 项任务 · 只读": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connected · %lld tasks · read-only"
+          }
+        }
+      }
+    },
     "已选 %lld 个": {
       "localizations": {
         "en": {
@@ -6538,6 +6558,16 @@
         }
       }
     },
+    "放弃后归档": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abandoned and archived"
+          }
+        }
+      }
+    },
     "放弃这次专注": {
       "localizations": {
         "en": {
@@ -6847,6 +6877,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Couldn't create the Deadliner folder (HTTP %lld)"
+          }
+        }
+      }
+    },
+    "无法启动 CLI，可手动输入连接码。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't start the CLI. You can enter a connection code manually."
           }
         }
       }
@@ -7541,6 +7581,16 @@
         }
       }
     },
+    "服务协议不兼容，请断开后更新客户端。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The service protocol is incompatible. Disconnect and update the client."
+          }
+        }
+      }
+    },
     "服务器上找不到同步目录（%@）": {
       "localizations": {
         "en": {
@@ -7627,6 +7677,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Service address (including /v1)"
+          }
+        }
+      }
+    },
+    "服务暂不可用，正在重试。列表保留上次读取的内容。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The service is unavailable; retrying. The list keeps what was last loaded."
           }
         }
       }
@@ -7737,6 +7797,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "No deadline"
+          }
+        }
+      }
+    },
+    "未配置自动启动，可手动输入连接码。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auto-start isn't set up. You can enter a connection code manually."
           }
         }
       }
@@ -8300,6 +8370,16 @@
         }
       }
     },
+    "正在尝试启动本机 CLI…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trying to start the local CLI…"
+          }
+        }
+      }
+    },
     "正在生成月度洞察…": {
       "localizations": {
         "en": {
@@ -8326,6 +8406,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Active tasks"
+          }
+        }
+      }
+    },
+    "正在连接…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connecting…"
           }
         }
       }
@@ -9851,6 +9941,26 @@
         }
       }
     },
+    "自动启动的 CLI 服务已退出。可重试或手动连接。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The auto-started CLI service exited. Retry or connect manually."
+          }
+        }
+      }
+    },
+    "自动启动超时，可重试或手动连接。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auto-start timed out. Retry or connect manually."
+          }
+        }
+      }
+    },
     "自动归档": {
       "localizations": {
         "en": {
@@ -11127,6 +11237,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Connection code"
+          }
+        }
+      }
+    },
+    "连接码已失效，请断开并使用终端的新连接码。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The connection code has expired. Disconnect and use the new code shown in Terminal."
+          }
+        }
+      }
+    },
+    "连接码格式有误，请完整复制终端显示的连接码。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The connection code is malformed. Copy the whole code shown in Terminal."
           }
         }
       }

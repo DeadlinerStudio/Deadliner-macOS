@@ -81,6 +81,7 @@ final class AppModel {
 
     init(container: MacCoreContainer) {
         self.container = container
+        OverviewStorage.migrate()
         let database = container.database
         taskList = TaskListStore(database: database)
         habitList = HabitListStore(database: database) { [unowned self] in refreshAll(except: .habits) }

@@ -36,11 +36,11 @@ struct CLITaskSnapshot: Decodable {
         var id: String { uid }
         var status: String {
             switch state {
-            case "active": "进行中"
-            case "completed": "已完成"
-            case "archived": "已归档"
-            case "abandoned": "已放弃"
-            case "abandonedArchived": "放弃后归档"
+            case "active": String(localized: "进行中")
+            case "completed": String(localized: "已完成")
+            case "archived": String(localized: "已归档")
+            case "abandoned": String(localized: "已放弃")
+            case "abandonedArchived": String(localized: "放弃后归档")
             default: state
             }
         }
@@ -96,10 +96,10 @@ struct CLITaskWindow: View {
     }
 
     private func autoConnect() {
-        status = "正在尝试启动本机 CLI…"
+        status = String(localized: "正在尝试启动本机 CLI…")
         launcher.start { selected in
             code = ""
-            status = "正在连接…"
+            status = String(localized: "正在连接…")
             connection = selected
         } failed: { message in
             connection = nil
@@ -109,12 +109,12 @@ struct CLITaskWindow: View {
 
     private func connect() {
         guard let selected = CLISession(code: code) else {
-            status = "连接码格式有误，请完整复制终端显示的连接码。"
+            status = String(localized: "连接码格式有误，请完整复制终端显示的连接码。")
             return
         }
         launcher.stop()
         code = ""
-        status = "正在连接…"
+        status = String(localized: "正在连接…")
         connection = selected
     }
 
@@ -142,19 +142,19 @@ struct CLITaskWindow: View {
                 switch (response as? HTTPURLResponse)?.statusCode {
                 case 200:
                     let snapshot = try JSONDecoder().decode(CLITaskSnapshot.self, from: data)
-                    guard snapshot.version == 1 else { status = "服务协议不兼容，请断开后更新客户端。"; return }
+                    guard snapshot.version == 1 else { status = String(localized: "服务协议不兼容，请断开后更新客户端。"); return }
                     rows = snapshot.items
                     revision = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "ETag")
                 case 304: break
                 case 401:
-                    status = "连接码已失效，请断开并使用终端的新连接码。"
+                    status = String(localized: "连接码已失效，请断开并使用终端的新连接码。")
                     return
                 default: throw URLError(.badServerResponse)
                 }
-                status = "已连接 · \(rows.count) 项任务 · 只读"
+                status = String(localized: "已连接 · \(rows.count) 项任务 · 只读")
             } catch {
                 guard !Task.isCancelled, connection == selected else { return }
-                status = "服务暂不可用，正在重试。列表保留上次读取的内容。"
+                status = String(localized: "服务暂不可用，正在重试。列表保留上次读取的内容。")
             }
             do { try await Task.sleep(for: .seconds(2)) } catch { return }
         }
