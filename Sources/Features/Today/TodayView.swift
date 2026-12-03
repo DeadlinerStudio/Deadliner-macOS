@@ -185,6 +185,8 @@ struct TodayContent: View {
     var collapsed: Binding<Set<TodayPlan.Group>> = .constant([])
     var layout: CardLayout = .single
     var sweep = CardSweep()
+    /// 为传统样式滚动条预留的宽度（见 `ScrollerGutter`）。
+    @State private var scrollerGutter = ScrollerGutter.width
     @Environment(\.palette) private var t
 
     /// 两栏的最小宽度、习惯栏宽度、内容最大宽度，以及任务卡片的最小宽度。
@@ -204,8 +206,10 @@ struct TodayContent: View {
     var body: some View {
         let groups = TodayPlan.groups(tasks, now: now)
         GeometryReader { proxy in
+            // 先扣掉滚动条的宽度：展开「尚未开始」等让内容超过一屏时，滚动条出现，卡片的位置和宽度不变。
+            let width = max(0, proxy.size.width - scrollerGutter)
             let columns = Array(repeating: GridItem(.flexible(), spacing: MiuixCard.gap),
-                                count: Self.taskColumnCount(pageWidth: proxy.size.width, layout: layout))
+                                count: Self.taskColumnCount(pageWidth: width, layout: layout))
             ScrollView(.vertical) {
                 VStack(alignment: .leading, spacing: 22) {
                     summary(groups)
@@ -214,7 +218,7 @@ struct TodayContent: View {
                             .font(.callout)
                             .foregroundStyle(t.error)
                     }
-                    if proxy.size.width >= Self.twoColumnWidth {
+                    if width >= Self.twoColumnWidth {
                         HStack(alignment: .top, spacing: 28) {
                             taskColumn(groups, columns: columns).frame(maxWidth: .infinity, alignment: .topLeading)
                             habitColumn.frame(width: Self.habitColumnWidth)
@@ -228,9 +232,14 @@ struct TodayContent: View {
                 .padding(.horizontal, 24)
                 .padding(.top, 16)
                 .padding(.bottom, 100)
+                .frame(width: width)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
         .environment(\.cardSweep, sweep)
+        .onReceive(NotificationCenter.default.publisher(for: NSScroller.preferredScrollerStyleDidChangeNotification)) { _ in
+            scrollerGutter = ScrollerGutter.width
+        }
     }
 
     // MARK: - 概要

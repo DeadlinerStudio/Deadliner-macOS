@@ -276,6 +276,41 @@ final class TaskListSnapshotTests: XCTestCase {
         }
     }
 
+    /// 展开「尚未开始」让内容超过一屏、出现滚动条时，页面不变窄也不左移（传统样式的滚动条会占宽度）：
+    /// 两种状态下顶部的概要一行（横跨整页，页面变窄或移动都会改变它）除最右侧滚动条那一条外逐像素相同。
+    /// 下方的卡片有出现时的进度动画，两次截图的动画进度不同，不参与比较。
+    func testTodayLayoutDoesNotShiftWhenScrollbarAppears() throws {
+        var tasks = sampleTasks
+        for i in 0..<16 {
+            tasks.append(TaskItem(id: "later-\(i)", title: "尚未开始的示例 \(i + 1)", note: "", startAt: now.addingTimeInterval(86400 * Double(2 + i)),
+                                  dueAt: now.addingTimeInterval(86400 * Double(20 + i)), state: .active, isStarred: false, categoryId: nil,
+                                  subtaskDone: 0, subtaskTotal: 0, createdAt: now.addingTimeInterval(-86400), updatedAt: nil))
+        }
+        let size = NSSize(width: 1300, height: 760)
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("deadliner-snapshots", isDirectory: true)
+        func render(_ collapsed: Set<TodayPlan.Group>, _ name: String) throws -> NSBitmapImageRep {
+            try capture(
+                TodayContent(tasks: tasks, categories: sampleCategories, habits: nil, now: now, collapsed: .constant(collapsed))
+                    .background(DeadlinerPalette.light.pageBg)
+                    .environment(\.palette, DeadlinerPalette.light).environment(\.colorScheme, .light),
+                size: size, scheme: .light, name: name
+            )
+            return try XCTUnwrap(NSBitmapImageRep(data: Data(contentsOf: directory.appendingPathComponent("\(name).png"))))
+        }
+        let fits = try render([.notStarted], "today-scroll-fits")
+        let overflows = try render([], "today-scroll-overflows")
+        print("SCROLLER GUTTER \(ScrollerGutter.width)")
+        let scale = fits.pixelsWide / Int(size.width)
+        let right = fits.pixelsWide - Int((ScrollerGutter.width + 4).rounded(.up)) * scale
+        var differing = 0
+        for y in stride(from: 0, to: 100 * scale, by: 2) {
+            for x in stride(from: 0, to: right, by: 2) where fits.colorAt(x: x, y: y) != overflows.colorAt(x: x, y: y) {
+                differing += 1
+            }
+        }
+        XCTAssertEqual(differing, 0, "滚动条出现后页面内容移动了")
+    }
+
     /// 菜单栏面板（两种风格，Liquid Glass 与旧系统毛玻璃）与菜单栏样式截图（占位数据）。
     func testRenderMenuBarPanelAndLabels() throws {
         func habit(_ id: String, _ name: String, done: Int, target: Int, quantity: Bool = false) -> HabitItem {

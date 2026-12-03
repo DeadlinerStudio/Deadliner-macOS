@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 /// 卡片列表的显示模式：列数固定，不随窗口宽度变化（任务页工具栏可切换，习惯与归档沿用同一设置）。
@@ -49,5 +50,13 @@ extension View {
     /// 限制内容宽度并在可用空间中居中。
     func readableWidth(_ width: CGFloat) -> some View {
         frame(maxWidth: width).frame(maxWidth: .infinity)
+    }
+}
+
+/// 传统样式的滚动条（接了鼠标、或「显示滚动条」设为「始终」时）会占用宽度：内容超过一屏时才出现，
+/// 页面随之变窄、整体左移。需要稳定布局的页面先扣掉这段宽度。浮动样式（触控板）不占宽度，为 0。
+enum ScrollerGutter {
+    static var width: CGFloat {
+        NSScroller.preferredScrollerStyle == .legacy ? NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy) : 0
     }
 }
