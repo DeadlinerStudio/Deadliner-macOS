@@ -190,3 +190,33 @@ struct DeadlinerThemeModifier: ViewModifier {
 extension View {
     func deadlinerTheme() -> some View { modifier(DeadlinerThemeModifier()) }
 }
+
+extension View {
+    /// 与任务、习惯卡片相同的底：卡片底色上叠一层淡淡的颜色，大圆角，没有边框。
+    func miuixCardBackground(_ tint: Color, palette t: DeadlinerPalette, opacity: Double = 0.18) -> some View {
+        background {
+            ZStack {
+                t.cardBase
+                tint.opacity(opacity)
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: MiuixRadius.card, style: .continuous))
+        .contentShape(RoundedRectangle(cornerRadius: MiuixRadius.card, style: .continuous))
+    }
+
+    /// 与任务、习惯卡片相同的悬停效果：微微上浮并加深阴影。
+    func cardHoverLift() -> some View { modifier(CardHoverLift()) }
+}
+
+private struct CardHoverLift: ViewModifier {
+    @State private var hovering = false
+    @Environment(\.palette) private var t
+
+    func body(content: Content) -> some View {
+        content
+            .shadow(color: .black.opacity(t.isDark ? 0 : (hovering ? 0.08 : 0.04)), radius: hovering ? 7 : 1, y: hovering ? 4 : 1)
+            .offset(y: hovering ? -1 : 0)
+            .animation(.easeOut(duration: 0.15), value: hovering)
+            .onHover { hovering = $0 }
+    }
+}

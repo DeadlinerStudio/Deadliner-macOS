@@ -454,7 +454,8 @@ struct TodayWeekStrip: View {
 
 // MARK: - 灵感
 
-/// 随手记一条灵感，并显示最近的几条。
+/// 随手记一条灵感，并显示最近的几条。与任务、习惯卡片相同的大圆角卡片；用灯泡的黄色，
+/// 不用「灵感」页的第三色（在「今天」页上它是「今天到期」的颜色，容易看混）。
 struct TodayIdeasCard: View {
     let ideas: [CaptureStore.Idea]
     let now: Date
@@ -464,6 +465,7 @@ struct TodayIdeasCard: View {
     @Environment(\.palette) private var t
 
     static let shown = 3
+    static let tint = Color.yellow
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -476,34 +478,44 @@ struct TodayIdeasCard: View {
                         .font(.caption)
                 }
             }
-            VStack(alignment: .leading, spacing: 10) {
-                TextField("记下一个想法，按回车保存", text: $text)
-                    .textFieldStyle(.roundedBorder)
-                    .onSubmit(add)
+            VStack(spacing: MiuixCard.gap) {
+                composer
                 ForEach(ideas.prefix(Self.shown)) { idea in
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(idea.text)
-                            .font(.callout)
-                            .foregroundStyle(t.onSurface)
-                            .lineLimit(2)
-                        if let created = idea.createdAt {
-                            Text(Self.relative(created, now: now))
-                                .font(.caption)
-                                .foregroundStyle(t.onSurfaceVariant)
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .contentShape(Rectangle())
-                    .onTapGesture { onOpen?() }
+                    TodayIdeaRow(idea: idea, now: now, onOpen: onOpen)
                 }
                 if ideas.count > Self.shown {
-                    Text("还有 \(ideas.count - Self.shown) 条")
+                    Button("还有 \(ideas.count - Self.shown) 条") { onOpen?() }
+                        .buttonStyle(.borderless)
                         .font(.caption)
                         .foregroundStyle(t.onSurfaceVariant)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.leading, 4)
                 }
             }
-            .todayPanel(t)
         }
+    }
+
+    private var composer: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "lightbulb")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(Self.tint)
+            TextField("记下一个想法，按回车保存", text: $text)
+                .textFieldStyle(.plain)
+                .font(.system(size: 14))
+                .onSubmit(add)
+            if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                Button("保存灵感", systemImage: "arrow.up.circle.fill", action: add)
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.plain)
+                    .font(.system(size: 20))
+                    .foregroundStyle(Self.tint)
+                    .help("保存灵感")
+            }
+        }
+        .padding(.horizontal, MiuixCard.padX)
+        .frame(height: 48)
+        .miuixCardBackground(Self.tint, palette: t, opacity: 0.08)
     }
 
     /// 「2小时前」。
@@ -521,31 +533,225 @@ struct TodayIdeasCard: View {
     }
 }
 
+/// 一条灵感：粗体正文（最多两行）与记下的时间；点按打开灵感页。
+private struct TodayIdeaRow: View {
+    let idea: CaptureStore.Idea
+    let now: Date
+    var onOpen: (() -> Void)?
+    @Environment(\.palette) private var t
+
+    var body: some View {
+        Button { onOpen?() } label: {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(verbatim: idea.text)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(t.onSurface)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+                if let created = idea.createdAt {
+                    Text(TodayIdeasCard.relative(created, now: now))
+                        .font(.system(size: 12))
+                        .foregroundStyle(t.onSurfaceVariant)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, MiuixCard.padX)
+            .padding(.vertical, MiuixCard.padY)
+            .miuixCardBackground(TodayIdeasCard.tint, palette: t, opacity: 0.18)
+        }
+        .buttonStyle(.plain)
+        .cardHoverLift()
+        .help("打开灵感")
+    }
+}
+
 // MARK: - Lifi 今日建议
 
-/// 打开 Lifi 对话，请它按任务、习惯和日程排一个今天的做事顺序。
+/// 「安排今天」这一轮的状态（来自 `LifiAssistantStore.brief`）。
+struct TodayLifiBrief: Equatable {
+    struct Approval: Equatable {
+        var id: String
+        var title: String
+        var detail: String
+        /// 读取类的请求可以记住本会话或永久开启。
+        var isRead: Bool
+    }
+
+    enum Phase: Equatable {
+        case running(String?)
+        case approval(Approval)
+        case done
+        case failed(String)
+    }
+
+    var phase: Phase
+    /// Lifi 的回复（逐字出现）。
+    var reply: String
+    /// Lifi 提出的任务、习惯条数（在对话窗口里添加）。
+    var proposals: Int
+    var date: Date?
+}
+
+/// 请 Lifi 按任务、习惯和日程排一个今天的做事顺序；思考、确认和结果都直接显示在卡片里，
+/// 需要追问时「在 Lifi 中继续」打开对话（这一轮也在对话里）。
 struct TodayLifiCard: View {
-    var onPlan: () -> Void
+    struct Actions {
+        /// Lifi 正在回答其他问题时不能开始。
+        var canStart: Bool
+        var plan: () -> Void
+        var stop: () -> Void
+        var resolve: (String, LifiAssistantStore.Approval) -> Void
+        var openLifi: (() -> Void)?
+    }
+
+    /// 今天还没有安排过时为 nil。
+    let brief: TodayLifiBrief?
+    let actions: Actions
     @Environment(\.palette) private var t
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            TodaySectionTitle(title: String(localized: "Lifi 今日建议"))
-            HStack(alignment: .top, spacing: 12) {
-                Image(systemName: "sparkles")
-                    .font(.system(size: 20, weight: .semibold))
-                    .foregroundStyle(.purple)
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("让 Lifi 根据进行中的任务、今天的习惯和日程，排一个今天的做事顺序。日历中今天的安排会随请求一起发给 Lifi。")
-                        .font(.callout)
-                        .foregroundStyle(t.onSurfaceVariant)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Button("安排今天", systemImage: "sparkles", action: onPlan)
-                        .buttonStyle(.borderedProminent)
-                        .tint(.purple)
+            HStack(alignment: .firstTextBaseline) {
+                TodaySectionTitle(title: String(localized: "Lifi 今日建议"), detail: brief?.date.map { TodayPlan.clock($0) })
+                Spacer()
+                if brief != nil, let openLifi = actions.openLifi {
+                    Button("在 Lifi 中继续", action: openLifi)
+                        .buttonStyle(.borderless)
+                        .font(.caption)
                 }
             }
-            .todayPanel(t)
+            VStack(alignment: .leading, spacing: 12) {
+                if let brief {
+                    if !brief.reply.isEmpty {
+                        Text(LifiMarkdown.attributed(brief.reply))
+                            .font(.system(size: 13))
+                            .foregroundStyle(t.onSurface)
+                            .lineSpacing(3)
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    phase(brief)
+                } else {
+                    intro
+                }
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .miuixCardBackground(.purple, palette: t, opacity: 0.1)
         }
+    }
+
+    private var intro: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: "sparkles")
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(.purple)
+                Text("让 Lifi 根据进行中的任务、今天的习惯和日程，排一个今天的做事顺序。日历中今天的安排会随请求一起发给 Lifi。")
+                    .font(.callout)
+                    .foregroundStyle(t.onSurfaceVariant)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            planButton
+        }
+    }
+
+    private var planButton: some View {
+        HStack(spacing: 8) {
+            Button("安排今天", systemImage: "sparkles", action: actions.plan)
+                .buttonStyle(.borderedProminent)
+                .tint(.purple)
+                .disabled(!actions.canStart)
+            if !actions.canStart {
+                Text("Lifi 正在回答其他问题")
+                    .font(.caption)
+                    .foregroundStyle(t.onSurfaceVariant)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func phase(_ brief: TodayLifiBrief) -> some View {
+        switch brief.phase {
+        case .running(let status):
+            HStack(spacing: 8) {
+                ProgressView().controlSize(.small)
+                Text(status ?? String(localized: "Lifi 正在思考…"))
+                    .font(.callout)
+                    .foregroundStyle(t.onSurfaceVariant)
+                    .lineLimit(2)
+                Spacer(minLength: 4)
+                Button("停止", action: actions.stop)
+                    .controlSize(.small)
+            }
+        case .approval(let approval):
+            VStack(alignment: .leading, spacing: 6) {
+                Label(approval.title, systemImage: "hand.raised.fill")
+                    .font(.callout.weight(.semibold))
+                    .foregroundStyle(t.onSurface)
+                if !approval.detail.isEmpty {
+                    Text(approval.detail)
+                        .font(.caption)
+                        .foregroundStyle(t.onSurfaceVariant)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                FlowLayout(spacing: 8) {
+                    Button("允许一次") { actions.resolve(approval.id, .once) }
+                        .buttonStyle(.borderedProminent)
+                        .tint(.purple)
+                    if approval.isRead {
+                        Button("记住本会话") { actions.resolve(approval.id, .session) }
+                        Button("永久开启") { actions.resolve(approval.id, .always) }
+                    }
+                    Button("拒绝", role: .cancel) { actions.resolve(approval.id, .deny) }
+                }
+                .controlSize(.small)
+                .padding(.top, 2)
+            }
+        case .done:
+            if brief.reply.isEmpty && brief.proposals == 0 {
+                Text("Lifi 这次没有给出建议。")
+                    .font(.callout)
+                    .foregroundStyle(t.onSurfaceVariant)
+            }
+            if brief.proposals > 0 {
+                Label("Lifi 提出了 \(brief.proposals) 条任务或习惯，可以在 Lifi 中添加", systemImage: "plus.circle")
+                    .font(.caption)
+                    .foregroundStyle(t.onSurfaceVariant)
+            }
+            Button("重新安排", systemImage: "arrow.clockwise", action: actions.plan)
+                .controlSize(.small)
+                .disabled(!actions.canStart)
+        case .failed(let message):
+            Label(message, systemImage: "exclamationmark.triangle.fill")
+                .font(.callout)
+                .foregroundStyle(t.error)
+                .fixedSize(horizontal: false, vertical: true)
+            Button("重试", systemImage: "arrow.clockwise", action: actions.plan)
+                .controlSize(.small)
+                .disabled(!actions.canStart)
+        }
+    }
+}
+
+/// Lifi 回复里常见的 Markdown：行内样式（粗体、代码、链接）照常显示，标题改成粗体，列表符号改成「•」，换行保留。
+enum LifiMarkdown {
+    static func attributed(_ text: String) -> AttributedString {
+        let lines = text.components(separatedBy: "\n").map { line -> String in
+            let indent = String(line.prefix { $0 == " " })
+            let body = line.dropFirst(indent.count)
+            if let range = body.range(of: "^#{1,6}\\s+", options: .regularExpression) {
+                let title = body[range.upperBound...].trimmingCharacters(in: .whitespaces)
+                return title.isEmpty ? "" : indent + "**" + title.replacingOccurrences(of: "**", with: "") + "**"
+            }
+            if body.hasPrefix("- ") || body.hasPrefix("* ") || body.hasPrefix("+ ") {
+                return indent + "• " + body.dropFirst(2)
+            }
+            return line
+        }
+        let source = lines.joined(separator: "\n")
+        return (try? AttributedString(markdown: source, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
+            ?? AttributedString(text)
     }
 }

@@ -188,6 +188,17 @@ final class TaskListSnapshotTests: XCTestCase {
                     name: "settings-\(category.rawValue)-\(scheme == .dark ? "dark" : "light")"
                 )
             }
+            // 主窗口中的卡片布局：分类卡片，以及点进去的分类。
+            for pinned in [nil, SettingsCategory.today] {
+                try capture(
+                    NavigationSplitView { Text("侧栏") } detail: {
+                        SettingsView(sync: sync, backup: backup, notifications: notifications, pinnedCategory: pinned, layout: .page)
+                    }
+                    .environment(\.palette, tokens).environment(\.colorScheme, scheme),
+                    size: NSSize(width: 1100, height: 640), scheme: scheme,
+                    name: "settings-page-\(pinned?.rawValue ?? "cards")-\(scheme == .dark ? "dark" : "light")", titled: true
+                )
+            }
         }
     }
 
@@ -293,13 +304,23 @@ final class TaskListSnapshotTests: XCTestCase {
                       event("示例讨论", -1800, 1800), event("示例晚饭", 3600 * 2, 3600 * 3)]
         let ideas = (1...4).map { CaptureStore.Idea(id: "i\($0)", text: "示例灵感 \($0)", createdAt: now.addingTimeInterval(-3600 * Double($0)), updatedAt: nil) }
         let habits = TodayPlan.Habits(daily: [], period: [])
+        let lifi = TodayLifiCard.Actions(canStart: true, plan: {}, stop: {}, resolve: { _, _ in }, openLifi: {})
+        let reply = "### 建议顺序\n1. **先处理示例任务 C**：已经逾期一天。\n2. 示例讨论之后做今晚到期的示例。\n- 下午集中处理示例任务 B"
+        let briefs: [String: TodayLifiBrief] = [
+            "full-1300-light": TodayLifiBrief(phase: .done, reply: reply, proposals: 1, date: now),
+            "full-1300-dark": TodayLifiBrief(phase: .approval(.init(id: "a", title: "允许读取任务列表？", detail: "为了回答你的问题，Lifi 需要查看相关内容。", isRead: true)),
+                                             reply: "", proposals: 0, date: now),
+            "full-720-light": TodayLifiBrief(phase: .running(nil), reply: "好的，我先看看你今天的任务。", proposals: 0, date: now),
+        ]
         for (style, scheme, width) in [(TodayStyle.standard, ColorScheme.light, 1300.0), (.full, .light, 1300), (.full, .dark, 1300),
                                        (.full, .light, 720), (.standard, .light, 720)] {
             let tokens = scheme == .dark ? DeadlinerPalette.dark : DeadlinerPalette.light
+            let key = "\(style.rawValue)-\(Int(width))-\(scheme == .dark ? "dark" : "light")"
             try capture(
                 TodayContent(tasks: tasks, categories: sampleCategories, habits: habits, now: now,
                              collapsed: .constant([.notStarted]), style: style, calendar: .events(events), focusSeconds: 4800,
-                             ideas: ideas, onAllowCalendar: {}, onAddIdea: { _ in }, onOpenIdeas: {}, onLifiPlan: {})
+                             ideas: ideas, onAllowCalendar: {}, onAddIdea: { _ in }, onOpenIdeas: {},
+                             lifiBrief: briefs[key], lifiActions: lifi)
                     .background(tokens.pageBg)
                     .environment(\.palette, tokens).environment(\.colorScheme, scheme),
                 size: NSSize(width: width, height: width > 1000 ? 1100 : 2000), scheme: scheme,

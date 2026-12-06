@@ -91,16 +91,16 @@
     },
     "%@ %lld 个任务到期": {
       "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "new",
-            "value": "%1$@ %2$lld 个任务到期"
-          }
-        },
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "%1$@, %2$lld tasks due"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "new",
+            "value": "%1$@ %2$lld 个任务到期"
           }
         }
       }
@@ -977,6 +977,26 @@
         }
       }
     },
+    "Lifi 提出了 %lld 条任务或习惯，可以在 Lifi 中添加": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lifi suggested %lld tasks or habits. Add them in Lifi"
+          }
+        }
+      }
+    },
+    "Lifi 正在回答其他问题": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lifi is answering another question"
+          }
+        }
+      }
+    },
     "Lifi 正在思考…": {
       "localizations": {
         "en": {
@@ -993,6 +1013,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Lifi requested an unsupported tool"
+          }
+        }
+      }
+    },
+    "Lifi 这次没有给出建议。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lifi didn’t suggest anything this time."
           }
         }
       }
@@ -1116,6 +1146,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "MMMM yyyy"
+          }
+        }
+      }
+    },
+    "yyyy年": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "yyyy"
           }
         }
       }
@@ -1364,6 +1404,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "The last analysis didn't finish. Click to retry"
+          }
+        }
+      }
+    },
+    "上次同步 %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Synced %@"
           }
         }
       }
@@ -1894,6 +1944,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Create only (If-None-Match)"
+          }
+        }
+      }
+    },
+    "仅结束计时": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stop timer only"
           }
         }
       }
@@ -4212,6 +4272,16 @@
         }
       }
     },
+    "在 Lifi 中继续": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continue in Lifi"
+          }
+        }
+      }
+    },
     "在任务或习惯中开始专注；右键记录可以调整时长或删除": {
       "localizations": {
         "en": {
@@ -5209,6 +5279,16 @@
         }
       }
     },
+    "已关闭": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Off"
+          }
+        }
+      }
+    },
     "已创建 Deadliner 目录": {
       "localizations": {
         "en": {
@@ -5235,6 +5315,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Synced %@"
+          }
+        }
+      }
+    },
+    "已启用": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "On"
           }
         }
       }
@@ -5331,6 +5421,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Exported to %@"
+          }
+        }
+      }
+    },
+    "已开启": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "On"
           }
         }
       }
@@ -6309,6 +6409,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Open New Task"
+          }
+        }
+      }
+    },
+    "打开灵感": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open ideas"
           }
         }
       }
@@ -7507,6 +7617,16 @@
         }
       }
     },
+    "显示": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shown"
+          }
+        }
+      }
+    },
     "显示大小": {
       "localizations": {
         "en": {
@@ -7943,6 +8063,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Uncategorized"
+          }
+        }
+      }
+    },
+    "未启用": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Off"
           }
         }
       }
@@ -11787,6 +11917,16 @@
         }
       }
     },
+    "重新安排": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plan again"
+          }
+        }
+      }
+    },
     "重新显示": {
       "localizations": {
         "en": {
@@ -11823,6 +11963,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Read a paper"
+          }
+        }
+      }
+    },
+    "隐藏": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hidden"
           }
         }
       }

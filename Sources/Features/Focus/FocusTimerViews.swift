@@ -185,13 +185,10 @@ struct FocusRunningView: View {
                 } else {
                     Button("暂停") { timer.pause() }.disabled(!running.canPause).keyboardShortcut(.space, modifiers: [])
                 }
-                Button("结束") { timer.finish() }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(!running.canFinish)
+                FocusEndButton(timer: timer, running: running) { ProminentCapsuleLabel(title: "结束") }
+                    .buttonStyle(.plain)
+                    .fixedSize()
                 Menu {
-                    if !running.isHabit {
-                        Button("结束并完成任务") { timer.finishAndCompleteTask() }.disabled(!running.canFinishAndComplete)
-                    }
                     Button("放弃这次专注", role: .destructive) { confirmDiscard = true }
                 } label: { Image(systemName: "ellipsis") }
                 .menuIndicator(.hidden)
@@ -218,6 +215,48 @@ struct FocusRunningView: View {
         } message: {
             Text("这次计时不会保存为专注记录。")
         }
+    }
+}
+
+/// 「结束」：习惯直接结束；任务弹出选择——仅结束计时，或结束并完成任务。
+/// 计时窗、菜单栏面板与「今天」页的计时条共用。
+struct FocusEndButton<Label: View>: View {
+    let timer: FocusTimerStore
+    let running: FocusTimerStore.Running
+    @ViewBuilder var label: () -> Label
+
+    var body: some View {
+        if running.isHabit {
+            Button { timer.finish() } label: { label() }
+                .disabled(!running.canFinish)
+        } else {
+            Menu {
+                Button("结束并完成任务", systemImage: "checkmark.circle") { timer.finishAndCompleteTask() }
+                    .disabled(!running.canFinishAndComplete)
+                Button("仅结束计时", systemImage: "stop.circle") { timer.finish() }
+                    .disabled(!running.canFinish)
+            } label: { label() }
+            .menuStyle(.button)
+            .menuIndicator(.hidden)
+            .disabled(!running.canFinish && !running.canFinishAndComplete)
+        }
+    }
+}
+
+/// 与大号 `.borderedProminent` 按钮相同外观的标签（菜单按钮用不了 `.borderedProminent`）。
+private struct ProminentCapsuleLabel: View {
+    let title: LocalizedStringKey
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.palette) private var t
+
+    var body: some View {
+        Text(title)
+            .font(.body.weight(.medium))
+            .foregroundStyle(.white)
+            .padding(.horizontal, 14)
+            .frame(height: 28)
+            .background(t.primary.opacity(isEnabled ? 1 : 0.4), in: Capsule())
+            .contentShape(Capsule())
     }
 }
 
@@ -300,9 +339,10 @@ struct FocusPanelTimerRow: View {
             }
             .help(running.canResume ? "继续" : "暂停")
             .disabled(timer.isBusy || !(running.canResume || running.canPause))
-            Button { timer.finish() } label: { Image(systemName: "stop.fill") }
+            FocusEndButton(timer: timer, running: running) { Image(systemName: "stop.fill").foregroundStyle(.tint) }
+                .fixedSize()
                 .help("结束")
-                .disabled(timer.isBusy || !running.canFinish)
+                .disabled(timer.isBusy)
         }
         .buttonStyle(.borderless)
         .padding(.horizontal, 12)

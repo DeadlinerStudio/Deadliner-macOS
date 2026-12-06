@@ -319,7 +319,7 @@ struct OverviewWorkbench: View {
         switch scope {
         case .selectedMonth: return Self.monthPhrase(selectedMonth)
         case .last30Days: return String(localized: "近30天")
-        case .thisYear: return String(localized: "\(calendar.component(.year, from: Date()))年")
+        case .thisYear: return OverviewDates.label(OverviewPeriod.key(Date()), String(localized: "yyyy年"))
         case .custom:
             let thisYear = calendar.component(.year, from: Date())
             let sameYear = calendar.component(.year, from: start) == thisYear && calendar.component(.year, from: end) == thisYear

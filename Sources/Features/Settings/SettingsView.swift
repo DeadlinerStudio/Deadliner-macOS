@@ -27,9 +27,12 @@ enum FontPreference {
     static let serifKey = "font.serif"
 }
 
-/// 设置：左侧分类列表（彩色图标），右侧是所选分类的系统分组表单（参照「系统设置」）。
-/// 同时用于侧栏中的「设置」页与 ⌘, 打开的设置窗口。
+/// 设置。两种布局：
+/// - `.window`（⌘, 打开的设置窗口）：左侧分类列表（彩色图标），右侧是所选分类的分组表单（参照「系统设置」）；
+/// - `.page`（主窗口侧栏中的「设置」页）：分类卡片，点进去是同样的分组表单，左上角返回。主窗口只保留一个侧栏。
 struct SettingsView: View {
+    enum Layout { case window, page }
+
     let sync: SyncController
     /// 备份导出；为 nil 时不显示「备份」分组（截图测试）。
     var backup: LocalBackup?
@@ -41,7 +44,11 @@ struct SettingsView: View {
     var lifiDatabase: DeadlinerDatabase?
     /// 固定显示的分类（截图测试）；为 nil 时使用记住的分类。
     var pinnedCategory: SettingsCategory?
+    var layout: Layout = .window
     @AppStorage(SettingsCategory.storageKey) private var categoryRaw = SettingsCategory.sync.rawValue
+    /// 卡片布局中打开的分类。
+    @State private var path: [SettingsCategory] = []
+    @AppStorage(SettingsCategory.openRequestKey) private var openRequestRaw = ""
     @AppStorage("appearance") private var appearance = AppearanceMode.system.rawValue
     @AppStorage(ThemeAccent.storageKey) private var accentRaw = ThemeAccent.classic.rawValue
     @AppStorage(GlowStyle.storageKey) private var glowRaw = GlowStyle.immersive.rawValue
@@ -117,19 +124,12 @@ struct SettingsView: View {
     }
 
     var body: some View {
-        HStack(spacing: 0) {
-            categoryList
-                .frame(width: 190)
-            Divider()
-            Form {
-                categoryHeader(category)
-                content(for: category)
+        Group {
+            switch layout {
+            case .window: sidebarLayout
+            case .page: cardLayout
             }
-            .formStyle(.grouped)
-            .readableWidth(680)
-            .id(category)
         }
-        .navigationTitle("设置")
         .onAppear { form = sync.settings }
         .alert("云端没有找到同步文件", isPresented: Binding(
             get: { sync.status == .awaitingConfirmation }, set: { _ in }
@@ -142,6 +142,77 @@ struct SettingsView: View {
             Button("新建同步文件") { sync.confirmCreatingRemoteFile() }
         } message: {
             Text(verbatim: String(localized: "在 \(sync.remoteFileURL) 没有找到同步文件。\n\n如果手机已经在使用同步，通常是服务器地址不一致（例如少了一层文件夹）。请对照手机「云与同步 → WebDAV」中的地址。\n\n只有这是第一台开始同步的设备时，才选择「新建同步文件」。"))
+        }
+    }
+
+    // MARK: - Layouts
+
+    private var sidebarLayout: some View {
+        HStack(spacing: 0) {
+            categoryList
+                .frame(width: 190)
+            Divider()
+            detail(category)
+                .id(category)
+        }
+        .navigationTitle("设置")
+    }
+
+    private var cardLayout: some View {
+        NavigationStack(path: $path) {
+            SettingsCardGrid(categories: categories, status: cardStatus) { path = [$0] }
+                .topAtmosphere(t.primary)
+                .navigationTitle("设置")
+                .navigationDestination(for: SettingsCategory.self) { item in
+                    detail(item).navigationTitle(item.title)
+                }
+        }
+        .onAppear {
+            if let pinnedCategory { path = [pinnedCategory] }
+            openRequested()
+        }
+        .onChange(of: openRequestRaw) { openRequested() }
+    }
+
+    /// 其他地方要求打开某个分类（例如 Lifi 的「打开设置」、任务页的「设置同步」）。
+    private func openRequested() {
+        guard let item = SettingsCategory(rawValue: openRequestRaw) else { return }
+        openRequestRaw = ""
+        if categories.contains(item) { path = [item] }
+    }
+
+    /// 一个分类的分组表单：顶部大图标、标题与说明，下面是各分组。
+    /// 表单铺满宽度（工具栏下的分隔线才不会只画一段），内容用边距限制在 680 以内居中。
+    private func detail(_ item: SettingsCategory) -> some View {
+        GeometryReader { proxy in
+            Form {
+                categoryHeader(item)
+                content(for: item)
+            }
+            .formStyle(.grouped)
+            .contentMargins(.horizontal, max(0, (proxy.size.width - 680) / 2), for: .scrollContent)
+        }
+    }
+
+    /// 卡片右上角的当前状态（例如「已开启」「上次同步 14:02」）；没有可说的状态时为 nil。
+    private func cardStatus(_ item: SettingsCategory) -> SettingsCardGrid.Status? {
+        switch item {
+        case .sync:
+            switch sync.status {
+            case .disabled: return .init(text: String(localized: "未启用"))
+            case .idle: return .init(text: String(localized: "等待同步"))
+            case .syncing, .backingUp: return .init(text: String(localized: "正在同步…"))
+            case .awaitingConfirmation: return .init(text: String(localized: "等待确认"), color: .orange)
+            case .succeeded(let date): return .init(text: String(localized: "上次同步 \(date.formatted(date: .omitted, time: .shortened))"))
+            case .failed: return .init(text: String(localized: "同步失败"), color: t.error)
+            }
+        case .notifications: return .init(text: notificationsEnabled ? String(localized: "已开启") : String(localized: "已关闭"))
+        case .lifi: return LifiSettings.isAvailable ? .init(text: LifiSettings.isEnabled ? String(localized: "已启用") : String(localized: "未启用")) : nil
+        case .today: return .init(text: (TodayStyle(rawValue: todayStyleRaw) ?? .classic).title)
+        case .menuBar: return .init(text: menuBarEnabled ? String(localized: "显示") : String(localized: "隐藏"))
+        case .appearance: return .init(text: (AppearanceMode(rawValue: appearance) ?? .system).label)
+        case .about: return (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String).map { .init(text: "v\($0)") }
+        case .backup, .taskCard: return nil
         }
     }
 

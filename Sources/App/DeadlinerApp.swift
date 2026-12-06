@@ -76,7 +76,7 @@ struct DeadlinerApp: App {
         Window("Lifi AI", id: LifiWindow.id) {
             if let model = appDelegate.model {
                 LifiAssistantView(store: model.lifi, openSettings: {
-                    UserDefaults.standard.set(SettingsCategory.lifi.rawValue, forKey: SettingsCategory.storageKey)
+                    SettingsCategory.requestOpen(.lifi)
                     appDelegate.showMainWindow()
                     model.page = .settings
                 })
@@ -300,15 +300,15 @@ struct MainView: View {
                               onQuickAdd: { model.showingQuickAdd = true },
                               onLifi: LifiSettings.isAvailable ? { AppDelegate.current?.openLifiAction?() } : nil,
                               onOpenIdeas: { model.page = .capture },
-                              onLifiPlan: LifiSettings.isAvailable ? { prompt in
-                                  AppDelegate.current?.openLifiAction?()
-                                  model.lifi.send(prompt)
-                              } : nil)
+                              lifi: LifiSettings.isAvailable ? model.lifi : nil)
                 case .tasks:
                     TaskListView(store: model.taskList, commands: model.taskCommands, categoryCommands: model.categoryCommands,
                                  onQuickAdd: { model.showingQuickAdd = true },
                                  onLifi: LifiSettings.isAvailable ? { AppDelegate.current?.openLifiAction?() } : nil,
-                                 onSetupSync: model.sync.status == .disabled ? { model.page = .settings } : nil,
+                                 onSetupSync: model.sync.status == .disabled ? {
+                                     SettingsCategory.requestOpen(.sync)
+                                     model.page = .settings
+                                 } : nil,
                                  archiveMatches: { model.archive.taskMatchCount($0) },
                                  onShowArchive: { query in
                                      model.archive.searchText = query
@@ -326,7 +326,7 @@ struct MainView: View {
                 case .archive:
                     ArchiveView(store: model.archive, commands: model.taskCommands)
                 case .settings:
-                    SettingsView(sync: model.sync, backup: LocalBackup(database: model.container.database), notifications: model.notifications, onBackupImported: { model.refreshAll() }, lifiDatabase: model.container.database)
+                    SettingsView(sync: model.sync, backup: LocalBackup(database: model.container.database), notifications: model.notifications, onBackupImported: { model.refreshAll() }, lifiDatabase: model.container.database, layout: .page)
                 }
             }
             .displayScaled()
@@ -365,7 +365,10 @@ struct MainView: View {
             ProfileSheet(store: model.profile) { editingProfile = false }.deadlinerTheme()
         }
         .sheet(isPresented: Binding(get: { !onboardingDone }, set: { if !$0 { onboardingDone = true } })) {
-            OnboardingView(openSyncSettings: { model.page = .settings },
+            OnboardingView(openSyncSettings: {
+                SettingsCategory.requestOpen(.sync)
+                model.page = .settings
+            },
                            notificationsChanged: { model.notifications?.refresh(force: true) },
                            finish: { onboardingDone = true })
                 .deadlinerTheme()

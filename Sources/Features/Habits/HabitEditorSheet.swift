@@ -9,6 +9,9 @@ struct HabitEditorSheet: View {
     var onSaved: (() -> Void)?
 
     @State private var draft: HabitDraft
+    /// 打开时的内容；没有改动时开始专注会直接关闭窗口（与任务详情一样）。
+    private let original: HabitDraft
+    @AppStorage(FocusTimerWindow.closeEditorKey) private var closeEditorOnStart = false
     @State private var errorMessage: String?
     @State private var confirmDelete = false
     @Environment(\.palette) private var t
@@ -20,6 +23,7 @@ struct HabitEditorSheet: View {
         self.categories = categories
         self.onClose = onClose
         _draft = State(initialValue: draft)
+        original = draft
     }
 
     private var isEditing: Bool { draft.id != nil }
@@ -131,7 +135,10 @@ struct HabitEditorSheet: View {
                 }
 
                 if let id = draft.id {
-                    FocusStartSection(targetId: id, isHabit: true)
+                    FocusStartSection(targetId: id, isHabit: true) {
+                        // 有未保存的修改时留在窗口里，除非设置了「开始专注后关闭编辑窗口」。
+                        if draft == original || closeEditorOnStart { onClose() }
+                    }
                 }
 
                 if isEditing {

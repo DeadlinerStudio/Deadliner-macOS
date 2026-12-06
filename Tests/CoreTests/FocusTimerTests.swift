@@ -67,6 +67,12 @@ final class FocusTimerTests: XCTestCase {
 
         // Core 按整秒计算，不满 1 秒的专注不会保存（与手机相同）。
         try await _Concurrency.Task.sleep(nanoseconds: 1_200_000_000)
+        for scheme in [ColorScheme.light, .dark] {
+            try windowCapture(FocusRunningView(timer: timer, running: try XCTUnwrap(timer.running)).padding(20)
+                .frame(width: 320, height: 380)
+                .environment(\.focusTimer, timer).deadlinerTheme().environment(\.colorScheme, scheme),
+                size: NSSize(width: 320, height: 380), scheme: scheme, name: "focus-running-window-\(scheme == .dark ? "dark" : "light")")
+        }
         timer.finish()
         try await waitUntil { self.timer.result != nil }
         XCTAssertNil(timer.errorMessage)

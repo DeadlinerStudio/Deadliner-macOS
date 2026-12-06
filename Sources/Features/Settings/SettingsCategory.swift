@@ -5,7 +5,15 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
     case sync, notifications, lifi, backup, today, menuBar, taskCard, appearance, about
 
     static let storageKey = "settings.category"
+    /// 一次性的「打开这个分类」请求：设置页（卡片布局）读到后进入该分类并清空。
+    static let openRequestKey = "settings.openRequest"
     var id: String { rawValue }
+
+    /// 让设置页（以及 ⌘, 设置窗口）下次显示这个分类。
+    static func requestOpen(_ item: SettingsCategory) {
+        UserDefaults.standard.set(item.rawValue, forKey: storageKey)
+        UserDefaults.standard.set(item.rawValue, forKey: openRequestKey)
+    }
 
     var title: String {
         switch self {
@@ -62,6 +70,79 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
         case .appearance: .pink
         case .about: .gray
         }
+    }
+}
+
+/// 主窗口「设置」页的分类卡片：与任务、习惯卡片相同的大圆角、主题色底，彩色图标、标题、说明与当前状态。
+struct SettingsCardGrid: View {
+    struct Status {
+        var text: String
+        var color: Color?
+    }
+
+    let categories: [SettingsCategory]
+    var status: (SettingsCategory) -> Status?
+    var open: (SettingsCategory) -> Void
+
+    var body: some View {
+        ScrollView(.vertical) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 280), spacing: MiuixCard.gap)], spacing: MiuixCard.gap) {
+                ForEach(categories) { item in
+                    SettingsCategoryCard(item: item, status: status(item)) { open(item) }
+                }
+            }
+            .readableWidth(960)
+            .padding(.horizontal, 24)
+            .padding(.top, 16)
+            .padding(.bottom, 40)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    }
+}
+
+private struct SettingsCategoryCard: View {
+    let item: SettingsCategory
+    let status: SettingsCardGrid.Status?
+    var action: () -> Void
+    @Environment(\.palette) private var t
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 14) {
+                IconTile(systemImage: item.systemImage, color: item.tint, size: 38)
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 6) {
+                        Text(item.title)
+                            .font(.system(size: 17, weight: .bold))
+                            .foregroundStyle(t.onSurface)
+                            .lineLimit(1)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        if let status {
+                            Text(status.text)
+                                .font(.system(size: 12, weight: status.color == nil ? .regular : .semibold))
+                                .foregroundStyle(status.color ?? t.onSurface.opacity(0.85))
+                                .lineLimit(1)
+                                .fixedSize()
+                        }
+                    }
+                    Text(item.subtitle)
+                        .font(.system(size: 12))
+                        .foregroundStyle(t.onSurfaceVariant)
+                        .lineLimit(2, reservesSpace: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(t.onSurfaceVariant.opacity(0.7))
+            }
+            .padding(.horizontal, MiuixCard.padX)
+            .padding(.vertical, 14)
+            .miuixCardBackground(IndicatorStatus.undergo.solid(t), palette: t)
+        }
+        .buttonStyle(.plain)
+        .cardHoverLift()
+        .accessibilityElement(children: .combine)
+        .accessibilityHint(item.subtitle)
     }
 }
 

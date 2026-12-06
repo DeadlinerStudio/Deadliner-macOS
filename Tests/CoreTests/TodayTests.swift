@@ -160,4 +160,9 @@ final class TodayTests: XCTestCase {
     func testTodayIsTheFirstPage() {
         XCTAssertEqual(AppModel.Page.allCases.first, .today)
     }
+
+    func testLifiMarkdownKeepsLinesAndSimplifiesBlocks() {
+        let text = String(LifiMarkdown.attributed("### 建议顺序\n1. **先做 A**\n- 再做 B\n  * 子项").characters)
+        XCTAssertEqual(text, "建议顺序\n1. 先做 A\n• 再做 B\n  • 子项")
+    }
 }

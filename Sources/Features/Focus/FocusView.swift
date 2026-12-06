@@ -264,9 +264,11 @@ enum FocusTexts {
         let calendar = Calendar.current
         if calendar.isDateInToday(date) { return String(localized: "今天") }
         if calendar.isDateInYesterday(date) { return String(localized: "昨天") }
-        let parts = calendar.dateComponents([.year, .month, .day], from: date)
-        let sameYear = parts.year == calendar.component(.year, from: Date())
-        return sameYear ? String(localized: "\(parts.month!)月\(parts.day!)日") : String(localized: "\(parts.year!)年\(parts.month!)月\(parts.day!)日")
+        let sameYear = calendar.component(.year, from: date) == calendar.component(.year, from: Date())
+        let formatter = DateFormatter()
+        formatter.locale = AppLanguage.locale
+        formatter.dateFormat = sameYear ? String(localized: "M月d日") : String(localized: "yyyy年M月d日")
+        return formatter.string(from: date)
     }
 
     static func completion(_ kind: String) -> String? {

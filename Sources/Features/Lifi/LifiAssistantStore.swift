@@ -39,6 +39,9 @@ final class LifiAssistantStore {
     private(set) var isRunning = false
     /// 正在进行的阶段（「正在思考」等）；开启「隐藏思考过程」时不显示。
     private(set) var status: String?
+    /// 「今天」页「安排今天」发出的那条消息与时间：之后的回复直接显示在「今天」页的卡片里（也留在对话中，可以接着聊）。
+    private(set) var briefMessageId: UUID?
+    private(set) var briefDate: Date?
 
     @ObservationIgnored private let database: DeadlinerDatabase
     @ObservationIgnored private let taskCommands: TaskCommands
@@ -112,6 +115,45 @@ final class LifiAssistantStore {
         }
     }
 
+    /// 「今天」页的「安排今天」：与在对话窗口里发送相同，只是不打开窗口，回复显示在卡片里。
+    func sendBrief(_ prompt: String) {
+        guard canSend else { return }
+        let index = messages.count
+        send(prompt)
+        guard messages.indices.contains(index), case .user = messages[index].kind else { return }
+        briefMessageId = messages[index].id
+        briefDate = Date()
+    }
+
+    /// 「安排今天」这一轮的状态（给「今天」页的卡片）；还没有安排过，或对话已经清空时为 nil。
+    var brief: TodayLifiBrief? {
+        guard let start = briefMessageId, let index = messages.firstIndex(where: { $0.id == start }) else { return nil }
+        var reply = ""
+        var proposals = 0
+        var error: String?
+        var approval: TodayLifiBrief.Approval?
+        var isCurrent = true
+        for message in messages[(index + 1)...] {
+            switch message.kind {
+            case .user: isCurrent = false
+            case .assistant(let text): reply += text
+            case .error(let text): error = text
+            case .approval(let id, let title, let detail, nil):
+                approval = .init(id: id, title: title, detail: detail, isRead: title.hasPrefix(String(localized: "允许读取")))
+            case .tasks(let items): proposals += items.count
+            case .habits(let items): proposals += items.count
+            case .notice, .approval: break
+            }
+            if !isCurrent { break }
+        }
+        let phase: TodayLifiBrief.Phase
+        if isCurrent, let approval { phase = .approval(approval) }
+        else if isCurrent && isRunning { phase = .running(status) }
+        else if let error, reply.isEmpty { phase = .failed(error) }
+        else { phase = .done }
+        return TodayLifiBrief(phase: phase, reply: reply, proposals: proposals, date: briefDate)
+    }
+
     func cancel() {
         guard let core, isRunning else { return }
         _Concurrency.Task { try? await core.cancelRun() }
@@ -123,6 +165,8 @@ final class LifiAssistantStore {
     func reset() {
         close()
         messages = []
+        briefMessageId = nil
+        briefDate = nil
         sessionAllowsRead = false
         status = nil
         isRunning = false
