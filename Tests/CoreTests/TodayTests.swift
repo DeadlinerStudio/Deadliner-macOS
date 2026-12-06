@@ -9,10 +9,16 @@ final class TodayTests: XCTestCase {
     private lazy var now = calendar.date(from: DateComponents(year: 2026, month: 12, day: 3, hour: 10))!
 
     private func task(_ id: String, due: TimeInterval?, start: TimeInterval? = nil, state: TaskItem.State = .active,
-                      starred: Bool = false) -> TaskItem {
+                      starred: Bool = false, completed: TimeInterval? = nil) -> TaskItem {
         TaskItem(id: id, title: id, note: "", startAt: start.map { now.addingTimeInterval($0) },
                  dueAt: due.map { now.addingTimeInterval($0) }, state: state, isStarred: starred, categoryId: nil,
-                 subtaskDone: 0, subtaskTotal: 0, createdAt: now.addingTimeInterval(-86400), updatedAt: nil)
+                 subtaskDone: 0, subtaskTotal: 0, createdAt: now.addingTimeInterval(-86400), updatedAt: nil,
+                 completedAt: completed.map { now.addingTimeInterval($0) })
+    }
+
+    private func event(_ id: String, start: TimeInterval, end: TimeInterval, allDay: Bool = false) -> CalendarBridge.Event {
+        CalendarBridge.Event(id: id, title: id, start: now.addingTimeInterval(start), end: now.addingTimeInterval(end),
+                             isAllDay: allDay, notes: "", calendarId: "cal", calendarTitle: "工作")
     }
 
     private func habit(_ id: String, due: Bool, completed: Bool = false) -> HabitItem {
@@ -74,6 +80,81 @@ final class TodayTests: XCTestCase {
         // 窄窗口上下排列，任务栏占满宽度。
         XCTAssertEqual(TodayContent.taskColumnCount(pageWidth: 720, layout: .double), 2)
         XCTAssertEqual(TodayContent.taskColumnCount(pageWidth: 500, layout: .triple), 1)
+    }
+
+    func testFullStyleSplitsTomorrowAndListsTodaysCompletedTasks() {
+        let tasks = [
+            task("tonight", due: 3600 * 10),
+            task("tomorrow", due: 86400),
+            task("later", due: 86400 * 3),
+            task("done-early", due: 86400, state: .completed, completed: -3600 * 3),
+            task("done-just-now", due: -60, state: .completed, completed: -60),
+            task("done-yesterday", due: 0, state: .completed, completed: -86400),
+            task("given-up-today", due: 0, state: .abandoned, completed: nil),
+        ]
+        // 简洁样式不变：明天到期的仍在「其他进行中」，不列出已完成的。
+        XCTAssertEqual(TodayPlan.groups(tasks, now: now, calendar: calendar).map(\.group), [.dueToday, .inProgress])
+        let groups = TodayPlan.groups(tasks, now: now, calendar: calendar, splitTomorrow: true, includeCompleted: true)
+        XCTAssertEqual(groups.map(\.group), [.dueToday, .dueTomorrow, .inProgress, .completedToday])
+        XCTAssertEqual(groups[1].tasks.map(\.id), ["tomorrow"])
+        // 今天完成的，最近完成的在前；昨天完成的和放弃的不算。
+        XCTAssertEqual(groups[3].tasks.map(\.id), ["done-just-now", "done-early"])
+    }
+
+    func testWeekCountsActiveTasksDuePerDay() {
+        let tasks = [
+            task("earlier-today", due: -3600 * 2),
+            task("tonight", due: 3600 * 10),
+            task("tomorrow", due: 86400),
+            task("in-six-days", due: 86400 * 6),
+            task("in-a-week", due: 86400 * 7),
+            task("done-tomorrow", due: 86400, state: .completed),
+            task("yesterday", due: -86400),
+            task("no-due", due: nil),
+        ]
+        let week = TodayPlan.week(tasks, now: now, calendar: calendar)
+        XCTAssertEqual(week.count, 7)
+        XCTAssertEqual(week.first?.day, calendar.startOfDay(for: now))
+        XCTAssertEqual(week.map(\.count), [2, 1, 0, 0, 0, 0, 1])
+    }
+
+    func testAgendaPutsAllDayFirstAndTasksAtTheirDueTime() {
+        let events = [
+            event("standup", start: -3600 * 2, end: -3600),
+            event("review", start: -1800, end: 1800),
+            event("holiday", start: -3600 * 10, end: 3600 * 14, allDay: true),
+            event("dinner", start: 3600 * 8, end: 3600 * 9),
+        ]
+        let tasks = [task("report", due: 3600 * 3), task("late", due: -600), task("tomorrow", due: 86400),
+                     task("done", due: 3600, state: .completed)]
+        let schedule = TodayPlan.agenda(events: events, now: now, calendar: calendar)
+        XCTAssertEqual(schedule.map(\.title), ["holiday", "standup", "review", "dinner"])
+        let timeline = TodayPlan.agenda(events: events, tasks: tasks, now: now, calendar: calendar)
+        XCTAssertEqual(timeline.map(\.title), ["holiday", "standup", "review", "late", "report", "dinner"])
+        XCTAssertEqual(timeline.map { $0.phase(at: now) }, [.ongoing, .past, .ongoing, .past, .upcoming, .upcoming])
+        // 「现在」排在第一项还没开始的之前。
+        XCTAssertEqual(TodayPlan.nowIndex(timeline, now: now), 4)
+        XCTAssertEqual(TodayPlan.nowIndex(Array(timeline.prefix(3)), now: now), 3)
+    }
+
+    func testLifiPromptListsTodaysCalendar() {
+        let prompt = TodayPlan.lifiPrompt(now: now, events: [event("周会", start: 3600, end: 7200),
+                                                              event("假期", start: 0, end: 3600, allDay: true)], calendar: calendar)
+        XCTAssertTrue(prompt.contains("- 11:00–12:00 周会"), prompt)
+        XCTAssertTrue(prompt.contains("假期"), prompt)
+        XCTAssertFalse(TodayPlan.lifiPrompt(now: now, events: [], calendar: calendar).contains("- "))
+    }
+
+    func testStylesAddSectionsStepByStep() {
+        XCTAssertEqual(TodayStyle.allCases, [.classic, .standard, .full])
+        let classic = TodayStyle.classic, standard = TodayStyle.standard, full = TodayStyle.full
+        XCTAssertFalse(classic.showsCompleted || classic.showsAgenda || classic.showsFocus || classic.showsWeek)
+        XCTAssertTrue(standard.showsCompleted && standard.showsAgenda && standard.showsFocus)
+        XCTAssertFalse(standard.showsWeek || standard.splitsTomorrow || standard.showsTimeline || standard.showsIdeas || standard.showsLifi)
+        XCTAssertTrue(full.showsCompleted && full.showsAgenda && full.showsFocus && full.showsWeek && full.splitsTomorrow
+                      && full.showsTimeline && full.showsIdeas && full.showsLifi)
+        XCTAssertEqual(TodayContent.focusText(0), "0分钟")
+        XCTAssertEqual(TodayContent.focusText(4800), "1小时20分")
     }
 
     func testTodayIsTheFirstPage() {

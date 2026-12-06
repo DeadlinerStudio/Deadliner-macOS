@@ -276,6 +276,46 @@ final class TaskListSnapshotTests: XCTestCase {
         }
     }
 
+    /// 「今天」页的标准与完整样式（占位数据）：今天已完成、日程 / 时间轴、专注、接下来 7 天、灵感、Lifi。
+    func testRenderTodayStyles() throws {
+        var tasks = sampleTasks
+        tasks.append(TaskItem(id: "done-today", title: "今天完成的示例", note: "", startAt: nil, dueAt: now.addingTimeInterval(3600),
+                              state: .completed, isStarred: false, categoryId: "c1", subtaskDone: 0, subtaskTotal: 0,
+                              createdAt: now.addingTimeInterval(-86400), updatedAt: nil, completedAt: now.addingTimeInterval(-1800)))
+        tasks.append(TaskItem(id: "tonight", title: "今晚到期的示例", note: "", startAt: nil, dueAt: now.addingTimeInterval(3600 * 3),
+                              state: .active, isStarred: false, categoryId: nil, subtaskDone: 0, subtaskTotal: 0,
+                              createdAt: now.addingTimeInterval(-86400), updatedAt: nil))
+        func event(_ title: String, _ start: TimeInterval, _ end: TimeInterval, allDay: Bool = false) -> CalendarBridge.Event {
+            CalendarBridge.Event(id: title, title: title, start: now.addingTimeInterval(start), end: now.addingTimeInterval(end),
+                                 isAllDay: allDay, notes: "", calendarId: "c", calendarTitle: "示例日历")
+        }
+        let events = [event("示例全天事件", -3600 * 8, 3600 * 16, allDay: true), event("示例会议", -3600 * 3, -3600 * 2),
+                      event("示例讨论", -1800, 1800), event("示例晚饭", 3600 * 2, 3600 * 3)]
+        let ideas = (1...4).map { CaptureStore.Idea(id: "i\($0)", text: "示例灵感 \($0)", createdAt: now.addingTimeInterval(-3600 * Double($0)), updatedAt: nil) }
+        let habits = TodayPlan.Habits(daily: [], period: [])
+        for (style, scheme, width) in [(TodayStyle.standard, ColorScheme.light, 1300.0), (.full, .light, 1300), (.full, .dark, 1300),
+                                       (.full, .light, 720), (.standard, .light, 720)] {
+            let tokens = scheme == .dark ? DeadlinerPalette.dark : DeadlinerPalette.light
+            try capture(
+                TodayContent(tasks: tasks, categories: sampleCategories, habits: habits, now: now,
+                             collapsed: .constant([.notStarted]), style: style, calendar: .events(events), focusSeconds: 4800,
+                             ideas: ideas, onAllowCalendar: {}, onAddIdea: { _ in }, onOpenIdeas: {}, onLifiPlan: {})
+                    .background(tokens.pageBg)
+                    .environment(\.palette, tokens).environment(\.colorScheme, scheme),
+                size: NSSize(width: width, height: width > 1000 ? 1100 : 2000), scheme: scheme,
+                name: "today-\(style.rawValue)-\(Int(width))-\(scheme == .dark ? "dark" : "light")"
+            )
+        }
+        // 还没允许读取日历时。
+        try capture(
+            TodayContent(tasks: tasks, categories: sampleCategories, habits: habits, now: now, style: .standard,
+                         calendar: .needsAccess, onAllowCalendar: {})
+                .background(DeadlinerPalette.light.pageBg)
+                .environment(\.palette, DeadlinerPalette.light).environment(\.colorScheme, .light),
+            size: NSSize(width: 1300, height: 760), scheme: .light, name: "today-standard-needs-access"
+        )
+    }
+
     /// 展开「尚未开始」让内容超过一屏、出现滚动条时，页面不变窄也不左移（传统样式的滚动条会占宽度）：
     /// 两种状态下顶部的概要一行（横跨整页，页面变窄或移动都会改变它）除最右侧滚动条那一条外逐像素相同。
     /// 下方的卡片有出现时的进度动画，两次截图的动画进度不同，不参与比较。

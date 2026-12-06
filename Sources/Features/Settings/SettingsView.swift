@@ -98,6 +98,7 @@ struct SettingsView: View {
     @AppStorage(AutoArchive.daysKey) private var autoArchiveDays = AutoArchive.defaultDays
     @AppStorage(ShareLinkSettings.detectClipboardKey) private var detectShareLinks = false
     @AppStorage(DisplayScale.storageKey) private var displayScaleRaw = DisplayScale.standard.rawValue
+    @AppStorage(TodayStyle.storageKey) private var todayStyleRaw = TodayStyle.classic.rawValue
 
     /// 可用的分类：没有通知控制器或备份时不显示对应分类。
     private var categories: [SettingsCategory] {
@@ -195,6 +196,7 @@ struct SettingsView: View {
             dailyBriefSection
         case .lifi: LifiSettingsSection(database: lifiDatabase)
         case .backup: backupSection
+        case .today: todaySection
         case .menuBar: menuBarSection
         case .taskCard: taskCardSection
         case .appearance: appearanceSection
@@ -451,6 +453,22 @@ struct SettingsView: View {
             Text("状态颜色")
         } footer: {
             Text("用于任务卡片的底色和进度条，以及菜单栏面板。「未开始」指开始时间还没到的任务。颜色只保存在这台 Mac 上。")
+        }
+    }
+
+    private var todaySection: some View {
+        Section {
+            Picker("页面样式", selection: $todayStyleRaw) {
+                ForEach(TodayStyle.allCases) { Text($0.title).tag($0.rawValue) }
+            }
+            .pickerStyle(.segmented)
+            Text((TodayStyle(rawValue: todayStyleRaw) ?? .classic).detail)
+                .font(.caption).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        } header: {
+            Text("「今天」页")
+        } footer: {
+            Text("日程读取系统日历中今天的事件，第一次使用时需要允许读取日历；在「从日历导入」中取消勾选的日历不会显示。只影响这台 Mac。")
         }
     }
 

@@ -296,8 +296,14 @@ struct MainView: View {
                 case .today:
                     TodayView(tasks: model.taskList, habits: model.habitList, taskCommands: model.taskCommands,
                               categoryCommands: model.categoryCommands, habitCommands: model.habitCommands,
+                              focus: model.focus, capture: model.capture,
                               onQuickAdd: { model.showingQuickAdd = true },
-                              onLifi: LifiSettings.isAvailable ? { AppDelegate.current?.openLifiAction?() } : nil)
+                              onLifi: LifiSettings.isAvailable ? { AppDelegate.current?.openLifiAction?() } : nil,
+                              onOpenIdeas: { model.page = .capture },
+                              onLifiPlan: LifiSettings.isAvailable ? { prompt in
+                                  AppDelegate.current?.openLifiAction?()
+                                  model.lifi.send(prompt)
+                              } : nil)
                 case .tasks:
                     TaskListView(store: model.taskList, commands: model.taskCommands, categoryCommands: model.categoryCommands,
                                  onQuickAdd: { model.showingQuickAdd = true },

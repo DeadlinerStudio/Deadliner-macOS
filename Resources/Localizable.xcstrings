@@ -89,6 +89,22 @@
         }
       }
     },
+    "%@ %lld 个任务到期": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "new",
+            "value": "%1$@ %2$lld 个任务到期"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@, %2$lld tasks due"
+          }
+        }
+      }
+    },
     "%@ %lld 次": {
       "localizations": {
         "en": {
@@ -941,6 +957,16 @@
       }
     },
     "Lifi AI": {},
+    "Lifi 今日建议": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lifi's plan for today"
+          }
+        }
+      }
+    },
     "Lifi 尚未初始化": {
       "localizations": {
         "en": {
@@ -1158,6 +1184,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "The countdown for “%@” has ended"
+          }
+        }
+      }
+    },
+    "「今天」页": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Today page"
+          }
+        }
+      }
+    },
+    "「今天」页显示哪些内容。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "What the Today page shows."
           }
         }
       }
@@ -1932,6 +1978,16 @@
         }
       }
     },
+    "今天完成": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Done today"
+          }
+        }
+      }
+    },
     "今天已专注 %@": {
       "localizations": {
         "en": {
@@ -1942,12 +1998,42 @@
         }
       }
     },
+    "今天已完成": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Completed today"
+          }
+        }
+      }
+    },
     "今天已完成 / 需要完成的习惯": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Habits done / needed today"
+          }
+        }
+      }
+    },
+    "今天日历上没有安排": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nothing on your calendar today"
+          }
+        }
+      }
+    },
+    "今天日历上的安排：": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Today's calendar:"
           }
         }
       }
@@ -1968,6 +2054,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "No daily habits today"
+          }
+        }
+      }
+    },
+    "今天没有日程，也没有到期的任务": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No events and no tasks due today"
           }
         }
       }
@@ -2018,6 +2114,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "All of today's habits are done"
+          }
+        }
+      }
+    },
+    "今天的日程": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Today's schedule"
           }
         }
       }
@@ -2394,6 +2500,16 @@
         }
       }
     },
+    "任务截止": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Task due"
+          }
+        }
+      }
+    },
     "任务统计": {
       "localizations": {
         "en": {
@@ -2704,6 +2820,16 @@
         }
       }
     },
+    "允许读取日历": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allow calendar access"
+          }
+        }
+      }
+    },
     "先检查地址": {
       "localizations": {
         "en": {
@@ -2730,6 +2856,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Deselect All"
+          }
+        }
+      }
+    },
+    "全天": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All day"
           }
         }
       }
@@ -2800,6 +2936,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Add All"
+          }
+        }
+      }
+    },
+    "全部灵感": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All ideas"
           }
         }
       }
@@ -3524,6 +3670,16 @@
         }
       }
     },
+    "只显示进行中的任务和今天要打卡的习惯。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shows only tasks in progress and today's habits."
+          }
+        }
+      }
+    },
     "只有进行中的习惯可以开始专注": {
       "localizations": {
         "en": {
@@ -4117,6 +4273,36 @@
         }
       }
     },
+    "在标准的基础上，加上接下来 7 天的到期分布、「明天到期」分组、把日程和任务排在一起的时间轴、灵感和 Lifi 今日建议。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adds to Standard: tasks due over the next 7 days, a Due tomorrow group, a timeline of events and tasks, ideas, and Lifi's plan for today."
+          }
+        }
+      }
+    },
+    "在标准的基础上，加上接下来 7 天的到期分布、「明天到期」分组、把日程和任务排在一起的时间轴和灵感。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adds to Standard: tasks due over the next 7 days, a Due tomorrow group, a timeline of events and tasks, and ideas."
+          }
+        }
+      }
+    },
+    "在简洁的基础上，加上今天已完成的任务、日历中今天的日程和今天的专注。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adds to Simple: tasks completed today, today's calendar events, and today's focus time."
+          }
+        }
+      }
+    },
     "在终端运行 deadliner serve，粘贴连接码以查看 CLI 任务。": {
       "localizations": {
         "en": {
@@ -4433,6 +4619,16 @@
         }
       }
     },
+    "安排今天": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plan my day"
+          }
+        }
+      }
+    },
     "完成": {
       "localizations": {
         "en": {
@@ -4599,6 +4795,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Done Selecting"
+          }
+        }
+      }
+    },
+    "完整": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Full"
           }
         }
       }
@@ -6308,6 +6514,16 @@
         }
       }
     },
+    "接下来 7 天": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Next 7 days"
+          }
+        }
+      }
+    },
     "推送时间": {
       "localizations": {
         "en": {
@@ -7091,6 +7307,16 @@
         }
       }
     },
+    "日程读取系统日历中今天的事件，第一次使用时需要允许读取日历；在「从日历导入」中取消勾选的日历不会显示。只影响这台 Mac。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The schedule shows today's events from the system calendar and needs calendar access the first time. Calendars unchecked in Import from Calendar are hidden. Applies to this Mac only."
+          }
+        }
+      }
+    },
     "旧的计划": {
       "localizations": {
         "en": {
@@ -7167,6 +7393,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Tasks whose time span (start to deadline) covers this week"
+          }
+        }
+      }
+    },
+    "时间轴": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Timeline"
           }
         }
       }
@@ -7287,6 +7523,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Layout"
+          }
+        }
+      }
+    },
+    "显示日历中今天的安排": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show today's calendar events"
           }
         }
       }
@@ -8571,6 +8817,16 @@
         }
       }
     },
+    "每天到期的任务": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "tasks due each day"
+          }
+        }
+      }
+    },
     "每天固定时间弹出": {
       "localizations": {
         "en": {
@@ -8827,6 +9083,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "No calendar access. Allow Deadliner for macOS in “System Settings → Privacy & Security → Calendars”."
+          }
+        }
+      }
+    },
+    "没有日历权限，无法显示日程": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Without calendar access, events can't be shown"
           }
         }
       }
@@ -9197,6 +9463,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Status colors"
+          }
+        }
+      }
+    },
+    "现在 %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Now %@"
           }
         }
       }
@@ -9617,6 +9893,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Filter"
+          }
+        }
+      }
+    },
+    "简洁": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Simple"
           }
         }
       }
@@ -10191,6 +10477,26 @@
         }
       }
     },
+    "让 Lifi 根据进行中的任务、今天的习惯和日程，排一个今天的做事顺序。日历中今天的安排会随请求一起发给 Lifi。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Let Lifi suggest an order for today based on your tasks in progress, today's habits and your schedule. Today's calendar events are sent to Lifi with the request."
+          }
+        }
+      }
+    },
+    "记下一个想法，按回车保存": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jot down an idea and press Return"
+          }
+        }
+      }
+    },
     "记住了：%@": {
       "localizations": {
         "en": {
@@ -10387,6 +10693,16 @@
         }
       }
     },
+    "请帮我安排今天（%@）：先查看我进行中的任务和今天要打卡的习惯，再按轻重缓急给出一个做事顺序，并简单说明理由。已经逾期和今天到期的任务请优先考虑。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Please help me plan today (%@): first look at my tasks in progress and the habits I need to check in today, then suggest an order by priority with a short reason for each. Put overdue tasks and tasks due today first."
+          }
+        }
+      }
+    },
     "请求失败：%@": {
       "localizations": {
         "en": {
@@ -10553,6 +10869,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "System"
+          }
+        }
+      }
+    },
+    "跨天": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multi-day"
           }
         }
       }
@@ -10847,6 +11173,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "%lld left to check in"
+          }
+        }
+      }
+    },
+    "还有 %lld 条": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld more"
           }
         }
       }
@@ -11537,6 +11873,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Panel style"
+          }
+        }
+      }
+    },
+    "页面样式": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Page style"
           }
         }
       }

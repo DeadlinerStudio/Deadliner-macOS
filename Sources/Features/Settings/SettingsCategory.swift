@@ -2,7 +2,7 @@ import SwiftUI
 
 /// 设置左侧的分类（参照「系统设置」）。选中的分类记在 `storageKey`。
 enum SettingsCategory: String, CaseIterable, Identifiable {
-    case sync, notifications, lifi, backup, menuBar, taskCard, appearance, about
+    case sync, notifications, lifi, backup, today, menuBar, taskCard, appearance, about
 
     static let storageKey = "settings.category"
     var id: String { rawValue }
@@ -13,6 +13,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
         case .notifications: String(localized: "通知")
         case .lifi: "Lifi AI"
         case .backup: String(localized: "备份")
+        case .today: String(localized: "今天")
         case .menuBar: String(localized: "菜单栏")
         case .taskCard: String(localized: "任务卡片")
         case .appearance: String(localized: "外观")
@@ -27,6 +28,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
         case .notifications: String(localized: "任务到期与习惯打卡的系统通知。")
         case .lifi: String(localized: "AI 助手、快速添加的 AI 识别与记忆。")
         case .backup: String(localized: "导出或导入与手机端格式一致的完整备份。")
+        case .today: String(localized: "「今天」页显示哪些内容。")
         case .menuBar: String(localized: "菜单栏图标与下拉面板的内容。")
         case .taskCard: String(localized: "任务卡片的进度条、剩余时间与状态颜色。")
         case .appearance: String(localized: "深浅色、顶部浮光、字体与主题色。")
@@ -40,6 +42,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
         case .notifications: "bell.badge.fill"
         case .lifi: "sparkles"
         case .backup: "externaldrive.fill"
+        case .today: "sun.max.fill"
         case .menuBar: "menubar.rectangle"
         case .taskCard: "rectangle.stack.fill"
         case .appearance: "paintpalette.fill"
@@ -53,6 +56,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
         case .notifications: .red
         case .lifi: .purple
         case .backup: .teal
+        case .today: .yellow
         case .menuBar: .indigo
         case .taskCard: .orange
         case .appearance: .pink

@@ -1,18 +1,21 @@
+import EventKit
 import SwiftUI
 
 /// 「今天」页的数据整理：进行中的任务按紧急程度分组，习惯只取今天要打卡的。
 /// 只做展示层的筛选与排序，任务状态与习惯是否需要打卡都来自 Core。
 enum TodayPlan {
     enum Group: String, CaseIterable, Identifiable {
-        case overdue, dueToday, inProgress, notStarted
+        case overdue, dueToday, dueTomorrow, inProgress, notStarted, completedToday
         var id: String { rawValue }
 
         var title: String {
             switch self {
             case .overdue: String(localized: "已逾期")
             case .dueToday: String(localized: "今天到期")
+            case .dueTomorrow: String(localized: "明天到期")
             case .inProgress: String(localized: "其他进行中")
             case .notStarted: String(localized: "尚未开始")
+            case .completedToday: String(localized: "今天已完成")
             }
         }
     }
@@ -25,8 +28,12 @@ enum TodayPlan {
 
     /// 进行中（未完成、未放弃）的任务。今天之内到期的（包括今天晚些时候才开始的）算「今天到期」；
     /// 开始时间还没到、也不在今天到期的算「尚未开始」。组内标星在前，再按截止时间，没有截止时间的在后。
-    static func groups(_ tasks: [TaskItem], now: Date, calendar: Calendar = .current) -> [TaskGroup] {
-        let endOfToday = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now)) ?? now
+    /// `splitTomorrow` 时明天到期的单独成组（完整样式）；`includeCompleted` 时最后加上今天已完成的任务（标准、完整样式）。
+    static func groups(_ tasks: [TaskItem], now: Date, calendar: Calendar = .current,
+                       splitTomorrow: Bool = false, includeCompleted: Bool = false) -> [TaskGroup] {
+        let startOfToday = calendar.startOfDay(for: now)
+        let endOfToday = calendar.date(byAdding: .day, value: 1, to: startOfToday) ?? now
+        let endOfTomorrow = calendar.date(byAdding: .day, value: 2, to: startOfToday) ?? now
         var buckets: [Group: [TaskItem]] = [:]
         for task in tasks where task.state == .active {
             let group: Group
@@ -34,6 +41,8 @@ enum TodayPlan {
                 group = .overdue
             } else if let due = task.dueAt, due < endOfToday {
                 group = .dueToday
+            } else if splitTomorrow, let due = task.dueAt, due < endOfTomorrow {
+                group = .dueTomorrow
             } else if let start = task.startAt, start > now {
                 group = .notStarted
             } else {
@@ -41,9 +50,12 @@ enum TodayPlan {
             }
             buckets[group, default: []].append(task)
         }
+        if includeCompleted {
+            buckets[.completedToday] = completedToday(tasks, now: now, calendar: calendar)
+        }
         return Group.allCases.compactMap { group in
             guard let items = buckets[group], !items.isEmpty else { return nil }
-            return TaskGroup(group: group, tasks: items.sorted(by: order))
+            return TaskGroup(group: group, tasks: group == .completedToday ? items : items.sorted(by: order))
         }
     }
 
@@ -78,18 +90,29 @@ struct TodayView: View {
     let taskCommands: TaskCommands
     let categoryCommands: CategoryCommands
     let habitCommands: HabitCommands
+    /// 标准、完整样式用到的今天的专注与灵感。
+    let focus: FocusStore
+    let capture: CaptureStore
     /// 快速添加与 Lifi AI 的入口（没有时不显示按钮）。
     var onQuickAdd: (() -> Void)?
     var onLifi: (() -> Void)?
+    /// 打开灵感页（完整样式的灵感卡片）。
+    var onOpenIdeas: (() -> Void)?
+    /// 打开 Lifi 对话并发送这句话（完整样式的「安排今天」；没有 Lifi 时为 nil）。
+    var onLifiPlan: ((String) -> Void)?
 
     @AppStorage(TaskDisplaySettings.tapOpensDetailKey) private var tapOpensDetail = true
     /// 与任务页相同的单列 / 双列 / 三列设置。
     @AppStorage(CardLayout.storageKey) private var layoutRaw = CardLayout.single.rawValue
     /// 收起的任务分组（逗号分隔）；默认收起「尚未开始」。
     @AppStorage(TodayView.collapsedKey) private var collapsedRaw = TodayPlan.Group.notStarted.rawValue
+    @AppStorage(TodayStyle.storageKey) private var styleRaw = TodayStyle.classic.rawValue
+    @State private var calendar = TodayCalendar.needsAccess
     @Environment(\.palette) private var t
 
     static let collapsedKey = "today.collapsedGroups"
+
+    private var style: TodayStyle { TodayStyle(rawValue: styleRaw) ?? .classic }
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 60)) { context in
@@ -109,11 +132,23 @@ struct TodayView: View {
                 onNewTask: newTask,
                 collapsed: collapsed,
                 layout: CardLayout(rawValue: layoutRaw) ?? .single,
-                sweep: tasks.sweep
+                sweep: tasks.sweep,
+                style: style,
+                calendar: calendar,
+                focusSeconds: focus.today.totalSeconds,
+                ideas: style.showsIdeas ? capture.items : [],
+                onAllowCalendar: allowCalendar,
+                onOpenTask: { tasks.detail = .init(id: $0.id) },
+                onAddIdea: { capture.create($0) },
+                onOpenIdeas: onOpenIdeas,
+                onLifiPlan: onLifiPlan.map { plan in { plan(TodayPlan.lifiPrompt(now: Date(), events: calendar.events)) } }
             )
             .topAtmosphere(TaskListView.tone(for: tasks.tasks, now: context.date, palette: t))
             // 跨天时跟到新的一天。
-            .onChange(of: HabitDates.string(context.date)) { followToday() }
+            .onChange(of: HabitDates.string(context.date)) {
+                followToday()
+                reloadCalendar()
+            }
         }
         .navigationTitle("今天")
         .navigationSubtitle(Date().formatted(.dateTime.month().day().weekday(.wide)))
@@ -149,8 +184,26 @@ struct TodayView: View {
         .onChange(of: habits.selectedDate, initial: true) { followToday() }
         // 与任务页相同：离开时进入新的一轮，切回来时卡片播放一次进度动画。
         .onDisappear { tasks.sweep.generation += 1 }
+        // 日程：显示时、换样式、日历内容变化、回到应用（可能刚在系统设置中改了权限）时重新读取。
+        .onAppear { reloadCalendar() }
+        .onChange(of: styleRaw) { reloadCalendar() }
+        .onReceive(NotificationCenter.default.publisher(for: .EKEventStoreChanged)) { _ in reloadCalendar() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in reloadCalendar() }
         .taskSheets(store: tasks, commands: taskCommands, categoryCommands: categoryCommands)
         .habitSheets(store: habits, commands: habitCommands, categories: tasks.categories)
+    }
+
+    /// 只在显示日程的样式下读取，且只在已经允许读取日历时读取（还没问过时等用户点「允许读取日历」）。
+    private func reloadCalendar() {
+        guard style.showsAgenda, !AppDelegate.isRunningTests else { return }
+        calendar = TodayCalendar.load()
+    }
+
+    private func allowCalendar() {
+        _Concurrency.Task {
+            try? await CalendarBridge.shared.requestAccess()
+            reloadCalendar()
+        }
     }
 
     private var collapsed: Binding<Set<TodayPlan.Group>> {
@@ -185,6 +238,20 @@ struct TodayContent: View {
     var collapsed: Binding<Set<TodayPlan.Group>> = .constant([])
     var layout: CardLayout = .single
     var sweep = CardSweep()
+    /// 页面样式；下面的内容只在标准、完整样式中显示。
+    var style: TodayStyle = .classic
+    /// 日历中今天的日程。
+    var calendar: TodayCalendar = .events([])
+    /// 今天已专注的秒数。
+    var focusSeconds = 0
+    /// 未整理的灵感，新的在前。
+    var ideas: [CaptureStore.Idea] = []
+    var onAllowCalendar: (() -> Void)?
+    /// 点按时间轴上的任务。
+    var onOpenTask: ((TaskItem) -> Void)?
+    var onAddIdea: ((String) -> Void)?
+    var onOpenIdeas: (() -> Void)?
+    var onLifiPlan: (() -> Void)?
     /// 为传统样式滚动条预留的宽度（见 `ScrollerGutter`）。
     @State private var scrollerGutter = ScrollerGutter.width
     @Environment(\.palette) private var t
@@ -204,7 +271,7 @@ struct TodayContent: View {
     }
 
     var body: some View {
-        let groups = TodayPlan.groups(tasks, now: now)
+        let groups = TodayPlan.groups(tasks, now: now, splitTomorrow: style.splitsTomorrow, includeCompleted: style.showsCompleted)
         GeometryReader { proxy in
             // 先扣掉滚动条的宽度：展开「尚未开始」等让内容超过一屏时，滚动条出现，卡片的位置和宽度不变。
             let width = max(0, proxy.size.width - scrollerGutter)
@@ -212,20 +279,27 @@ struct TodayContent: View {
                                 count: Self.taskColumnCount(pageWidth: width, layout: layout))
             ScrollView(.vertical) {
                 VStack(alignment: .leading, spacing: 22) {
-                    summary(groups)
+                    summary(groups, width: width)
+                    if style.showsFocus { TodayFocusBar() }
                     if let errorMessage {
                         Text("读取失败：\(errorMessage)")
                             .font(.callout)
                             .foregroundStyle(t.error)
                     }
+                    // 宽窗口：任务在左，日程、习惯等在右；窄窗口上下排列：日程与习惯在上，灵感与 Lifi 在最后。
                     if width >= Self.twoColumnWidth {
                         HStack(alignment: .top, spacing: 28) {
-                            taskColumn(groups, columns: columns).frame(maxWidth: .infinity, alignment: .topLeading)
-                            habitColumn.frame(width: Self.habitColumnWidth)
+                            mainColumn(groups, columns: columns).frame(maxWidth: .infinity, alignment: .topLeading)
+                            VStack(alignment: .leading, spacing: 22) {
+                                sideTop
+                                sideBottom
+                            }
+                            .frame(width: Self.habitColumnWidth)
                         }
                     } else {
-                        habitColumn
-                        taskColumn(groups, columns: columns)
+                        sideTop
+                        mainColumn(groups, columns: columns)
+                        sideBottom
                     }
                 }
                 .readableWidth(Self.maxWidth)
@@ -244,17 +318,73 @@ struct TodayContent: View {
 
     // MARK: - 概要
 
-    private func summary(_ groups: [TodayPlan.TaskGroup]) -> some View {
+    /// 简洁样式四格；标准、完整样式再加「今天完成」与「今天专注」，放不下一行时分两行。
+    private func summary(_ groups: [TodayPlan.TaskGroup], width: CGFloat) -> some View {
         func count(_ group: TodayPlan.Group) -> Int { groups.first { $0.group == group }?.tasks.count ?? 0 }
-        let active = groups.map(\.tasks.count).reduce(0, +)
-        return HStack(spacing: MiuixCard.gap) {
+        let active = groups.filter { $0.group != .completedToday }.map(\.tasks.count).reduce(0, +)
+        var tiles = [
             TodayStat(title: String(localized: "已逾期"), value: "\(count(.overdue))",
-                      tint: count(.overdue) > 0 ? t.error : t.onSurfaceVariant)
+                      tint: count(.overdue) > 0 ? t.error : t.onSurfaceVariant),
             TodayStat(title: String(localized: "今天到期"), value: "\(count(.dueToday))",
-                      tint: count(.dueToday) > 0 ? t.tertiary : t.onSurfaceVariant)
-            TodayStat(title: String(localized: "进行中的任务"), value: "\(active)", tint: t.primary)
-            TodayStat(title: String(localized: "今日习惯"), value: habits.map { "\($0.done)/\($0.total)" } ?? "—",
-                      tint: habits.map { $0.total > 0 && $0.done == $0.total } == true ? t.completedCheck : t.primary)
+                      tint: count(.dueToday) > 0 ? t.tertiary : t.onSurfaceVariant),
+            TodayStat(title: String(localized: "进行中的任务"), value: "\(active)", tint: t.primary),
+        ]
+        if style.showsCompleted {
+            tiles.append(TodayStat(title: String(localized: "今天完成"), value: "\(count(.completedToday))",
+                                   tint: count(.completedToday) > 0 ? t.completedCheck : t.onSurfaceVariant))
+        }
+        tiles.append(TodayStat(title: String(localized: "今日习惯"), value: habits.map { "\($0.done)/\($0.total)" } ?? "—",
+                               tint: habits.map { $0.total > 0 && $0.done == $0.total } == true ? t.completedCheck : t.primary))
+        if style.showsFocus {
+            tiles.append(TodayStat(title: String(localized: "今天专注"), value: Self.focusText(focusSeconds),
+                                   tint: focusSeconds > 0 ? t.primary : t.onSurfaceVariant))
+        }
+        let content = min(width - 48, Self.maxWidth)
+        let perRow = tiles.count <= 4 || content >= CGFloat(tiles.count) * 150 ? tiles.count : (tiles.count + 1) / 2
+        return VStack(spacing: MiuixCard.gap) {
+            HStack(spacing: MiuixCard.gap) { ForEach(tiles.prefix(perRow), id: \.title) { $0 } }
+            if tiles.count > perRow {
+                HStack(spacing: MiuixCard.gap) { ForEach(tiles.dropFirst(perRow), id: \.title) { $0 } }
+            }
+        }
+    }
+
+    /// 「今天专注」：不到一分钟时显示「0分钟」。
+    static func focusText(_ seconds: Int) -> String {
+        seconds < 60 ? String(localized: "\(0)分钟") : FocusTexts.duration(seconds)
+    }
+
+    // MARK: - 两栏
+
+    /// 任务一栏（完整样式在上方加接下来 7 天）。
+    private func mainColumn(_ groups: [TodayPlan.TaskGroup], columns: [GridItem]) -> some View {
+        VStack(alignment: .leading, spacing: 22) {
+            if style.showsWeek { TodayWeekStrip(days: TodayPlan.week(tasks, now: now)) }
+            taskColumn(groups, columns: columns)
+        }
+    }
+
+    /// 日程（或时间轴）与习惯。
+    private var sideTop: some View {
+        VStack(alignment: .leading, spacing: 22) {
+            if style.showsAgenda {
+                TodayAgendaView(calendar: calendar,
+                                entries: TodayPlan.agenda(events: calendar.events, tasks: style.showsTimeline ? tasks : [], now: now),
+                                now: now, timeline: style.showsTimeline,
+                                onAllowCalendar: onAllowCalendar, onOpenTask: onOpenTask)
+            }
+            habitColumn
+        }
+    }
+
+    /// 灵感与 Lifi 今日建议（完整样式）。
+    @ViewBuilder
+    private var sideBottom: some View {
+        if style.showsIdeas, let onAddIdea {
+            TodayIdeasCard(ideas: ideas, now: now, onAdd: onAddIdea, onOpen: onOpenIdeas)
+        }
+        if style.showsLifi, let onLifiPlan {
+            TodayLifiCard(onPlan: onLifiPlan)
         }
     }
 
@@ -263,12 +393,11 @@ struct TodayContent: View {
     @ViewBuilder
     private func taskColumn(_ groups: [TodayPlan.TaskGroup], columns: [GridItem]) -> some View {
         VStack(alignment: .leading, spacing: 16) {
-            if groups.isEmpty {
-                if !isLoading { emptyTasks }
-            } else {
-                ForEach(groups) { entry in
-                    taskSection(entry, columns: columns)
-                }
+            if !groups.contains(where: { $0.group != .completedToday }) && !isLoading {
+                emptyTasks
+            }
+            ForEach(groups) { entry in
+                taskSection(entry, columns: columns)
             }
         }
     }
@@ -401,6 +530,7 @@ private struct TodayStat: View {
                 .monospacedDigit()
                 .foregroundStyle(tint)
                 .lineLimit(1)
+                .minimumScaleFactor(0.6)
             Text(title)
                 .font(.callout)
                 .foregroundStyle(t.onSurfaceVariant)
