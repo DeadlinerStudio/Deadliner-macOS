@@ -1,174 +1,72 @@
 import SwiftUI
 
-/// 「今天」页上一个模块的位置：本来在哪一栏、栏内的先后，以及能不能挪到另一栏。
-struct TodayBlock: Equatable {
-    enum Column { case main, side }
-    var home: Column
-    /// 栏内按它从小到大排列；窄窗口只有一栏时也按它排列。
-    var rank: Double
-    /// 两栏高度相差较大时可以挪到另一栏的末尾（任务分组、灵感、Lifi）。
-    var movable = false
-    /// 任务分组之间的间距小一些。
-    var isGroup = false
+/// 「今天」页两栏的平衡：任务固定在左栏，日程、习惯固定在右栏；
+/// 只有灵感与 Lifi（附加内容，放在哪一栏都不影响阅读顺序）会在右栏明显更长时，从末尾开始挪到左栏底部。
+enum TodayBalance {
+    /// 右栏比左栏长出这么多才开始挪。
+    static let threshold: CGFloat = 120
+    /// 防抖：换一种放法要让两栏的差距至少缩小这么多，避免内容稍有变化就来回跳。
+    static let margin: CGFloat = 60
+
+    /// 右栏末尾有几个模块放到左栏底部。`main`、`side` 是两栏各自固定内容的高度，
+    /// `extras` 是右栏末尾可以挪动的模块（灵感、Lifi）按顺序的高度，`current` 是现在挪过去的个数。
+    static func moved(current: Int, main: CGFloat, side: CGFloat, extras: [CGFloat], gap: CGFloat = 22) -> Int {
+        guard main > 0, !extras.isEmpty else { return 0 }
+        func difference(_ count: Int) -> CGFloat {
+            let split = extras.count - count
+            let kept = extras[..<split].reduce(0) { $0 + gap + $1 }
+            let moved = extras[split...].reduce(0) { $0 + gap + $1 }
+            return (main + moved) - (side + kept)   // 正数：左栏更长
+        }
+        let current = min(current, extras.count)
+        let best = (0...extras.count).min { abs(difference($0)) < abs(difference($1)) } ?? 0
+        guard best != current, abs(difference(best)) + margin < abs(difference(current)) else { return current }
+        // 从不挪开始挪，要右栏确实明显更长。
+        if current == 0 && difference(0) > -threshold { return 0 }
+        return best
+    }
 }
 
-private struct TodayBlockKey: LayoutValueKey {
-    static let defaultValue = TodayBlock(home: .main, rank: 0)
+/// 右栏随页面滚动保持可见（参照 X 的右栏）：比可见区域矮时，滚过去后贴在顶部；
+/// 比可见区域高时，先跟着页面滚，底部露出来后贴在底部。只在左栏更长时移动，不会超出左栏的底部。
+struct TodayStickyColumn<Content: View>: View {
+    static var space: String { "today.scroll" }
+
+    /// 可见区域：顶部被工具栏遮住的高度，以及整个滚动区域的高度。
+    var viewportTop: CGFloat
+    var viewportHeight: CGFloat
+    /// 左栏的高度：右栏最多移到和它底部对齐。
+    var containerHeight: CGFloat
+    @ViewBuilder var content: Content
+    @State private var top: CGFloat = 0
+    @State private var height: CGFloat = 0
+
+    var body: some View {
+        content
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+            .offset(y: Self.shift(top: top, height: height, containerHeight: containerHeight,
+                                  viewportTop: viewportTop, viewportHeight: viewportHeight))
+            .frame(maxWidth: .infinity, alignment: .topLeading)
+            // 量的是没有移动时的位置（在 offset 外面）。
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(Self.space)).minY } action: { top = $0 }
+    }
+
+    /// 右栏应该往下移多少。`top` 是右栏原本的顶部在滚动区域中的位置（往下滚时变成负数）。
+    static func shift(top: CGFloat, height: CGFloat, containerHeight: CGFloat,
+                      viewportTop: CGFloat, viewportHeight: CGFloat, spacing: CGFloat = 16) -> CGFloat {
+        let room = containerHeight - height
+        guard room > 1, height > 0 else { return 0 }
+        let visible = viewportHeight - viewportTop
+        let wanted = height + spacing * 2 <= visible
+            ? viewportTop + spacing - top                    // 放得下：贴在顶部
+            : viewportHeight - spacing - height - top        // 放不下：底部露出来后贴在底部
+        return min(max(0, wanted), room)
+    }
 }
 
 extension View {
-    func todayBlock(_ block: TodayBlock) -> some View {
-        layoutValue(key: TodayBlockKey.self, value: block)
-    }
-}
-
-/// 「今天」页的分栏。宽窗口两栏：任务在左（宽），日程、习惯等在右（`sideWidth`）。
-/// 两栏高度相差超过 `tolerance` 时，从长的一栏末尾开始，把可以挪动的模块挪到短的一栏末尾，
-/// 直到再挪反而更不平衡为止（左边长时挪「尚未开始」「今天已完成」等任务分组，右边长时挪灵感与 Lifi）。
-/// 窄窗口一栏，按 `rank` 上下排列。
-struct TodayColumns: Layout {
-    var twoColumns: Bool
-    var sideWidth: CGFloat
-    var columnSpacing: CGFloat = 28
-    var spacing: CGFloat = 22
-    var groupSpacing: CGFloat = 16
-    var tolerance: CGFloat = 120
-
-    struct Placement {
-        var index: Int
-        var origin: CGPoint
-        var size: CGSize
-    }
-
-    // 不缓存：模块内部变化（收起分组、Lifi 回复逐字出现）时高度会变，每次重新量。
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let width = proposal.width ?? (twoColumns ? sideWidth * 3 : sideWidth)
-        let placements = arrange(subviews, width: width)
-        let height = placements.map { $0.origin.y + $0.size.height }.max() ?? 0
-        return CGSize(width: width, height: height)
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        for placement in arrange(subviews, width: bounds.width) {
-            subviews[placement.index].place(at: CGPoint(x: bounds.minX + placement.origin.x, y: bounds.minY + placement.origin.y),
-                                            anchor: .topLeading,
-                                            proposal: ProposedViewSize(placement.size))
-        }
-    }
-
-    private func arrange(_ subviews: Subviews, width: CGFloat) -> [Placement] {
-        let blocks = subviews.map { $0[TodayBlockKey.self] }
-        let mainWidth = twoColumns ? max(0, width - sideWidth - columnSpacing) : width
-        var heights: [Int: [Bool: CGFloat]] = [:]
-        func height(_ index: Int, onSide: Bool) -> CGFloat {
-            if let known = heights[index]?[onSide] { return known }
-            let value = subviews[index].sizeThatFits(ProposedViewSize(width: onSide ? sideWidth : mainWidth, height: nil)).height
-            heights[index, default: [:]][onSide] = value
-            return value
-        }
-
-        var onSide = blocks.map { twoColumns && $0.home == .side }
-        func column(_ side: Bool) -> [Int] {
-            subviews.indices.filter { onSide[$0] == side && height($0, onSide: side) > 0 }.sorted { blocks[$0].rank < blocks[$1].rank }
-        }
-        func columnHeight(_ side: Bool) -> CGFloat {
-            var total: CGFloat = 0
-            var previous: Int?
-            for index in column(side) {
-                if let previous { total += gap(blocks[previous], blocks[index]) }
-                total += height(index, onSide: side)
-                previous = index
-            }
-            return total
-        }
-
-        if twoColumns {
-            var difference = columnHeight(false) - columnHeight(true)
-            if abs(difference) > tolerance {
-                // 只朝一个方向挪：长的一栏 → 短的一栏。
-                let fromSide = difference < 0
-                while true {
-                    let candidates = column(fromSide).filter { blocks[$0].movable }
-                    guard let pick = candidates.max(by: { blocks[$0].rank < blocks[$1].rank }) else { break }
-                    // 左栏至少留一个任务分组。
-                    if !fromSide && blocks[pick].isGroup && column(false).filter({ blocks[$0].isGroup }).count <= 1 { break }
-                    onSide[pick].toggle()
-                    let next = columnHeight(false) - columnHeight(true)
-                    if abs(next) < abs(difference) {
-                        difference = next
-                    } else {
-                        onSide[pick].toggle()
-                        break
-                    }
-                }
-            }
-        }
-
-        var placements: [Placement] = []
-        for side in twoColumns ? [false, true] : [false] {
-            let x = side ? mainWidth + columnSpacing : 0
-            let columnWidth = side ? sideWidth : mainWidth
-            var y: CGFloat = 0
-            var previous: Int?
-            for index in column(side) {
-                if let previous { y += gap(blocks[previous], blocks[index]) }
-                let h = height(index, onSide: side)
-                placements.append(Placement(index: index, origin: CGPoint(x: x, y: y), size: CGSize(width: columnWidth, height: h)))
-                y += h
-                previous = index
-            }
-        }
-        // 高度为 0 的模块（没有内容）也要放置，避免残留在旧位置。
-        for index in subviews.indices where !placements.contains(where: { $0.index == index }) {
-            placements.append(Placement(index: index, origin: .zero, size: .zero))
-        }
-        return placements
-    }
-
-    private func gap(_ a: TodayBlock, _ b: TodayBlock) -> CGFloat {
-        a.isGroup && b.isGroup ? groupSpacing : spacing
-    }
-}
-
-/// 任务卡片网格：最多 `maxColumns` 列，每张卡片至少 `TodayContent.minCardWidth` 宽；
-/// 挪到较窄的右栏时自动变成一列。
-struct TodayCardGrid: Layout {
-    var maxColumns: Int
-    var spacing: CGFloat = MiuixCard.gap
-
-    static func columns(width: CGFloat, maxColumns: Int) -> Int {
-        let fitting = Int((width + MiuixCard.gap) / (TodayContent.minCardWidth + MiuixCard.gap))
-        return max(1, min(maxColumns, fitting))
-    }
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let width = proposal.width ?? TodayContent.minCardWidth
-        let rows = self.rows(subviews, width: width)
-        let height = rows.map(\.height).reduce(0, +) + spacing * CGFloat(max(0, rows.count - 1))
-        return CGSize(width: width, height: height)
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let count = Self.columns(width: bounds.width, maxColumns: maxColumns)
-        let cellWidth = (bounds.width - spacing * CGFloat(count - 1)) / CGFloat(count)
-        var y = bounds.minY
-        for row in rows(subviews, width: bounds.width) {
-            for (column, index) in row.indices.enumerated() {
-                subviews[index].place(at: CGPoint(x: bounds.minX + CGFloat(column) * (cellWidth + spacing), y: y),
-                                      anchor: .topLeading,
-                                      proposal: ProposedViewSize(width: cellWidth, height: row.height))
-            }
-            y += row.height + spacing
-        }
-    }
-
-    private func rows(_ subviews: Subviews, width: CGFloat) -> [(indices: [Int], height: CGFloat)] {
-        let count = Self.columns(width: width, maxColumns: maxColumns)
-        let cellWidth = (width - spacing * CGFloat(count - 1)) / CGFloat(count)
-        return stride(from: 0, to: subviews.count, by: count).map { start in
-            let indices = Array(start..<min(start + count, subviews.count))
-            let height = indices.map { subviews[$0].sizeThatFits(ProposedViewSize(width: cellWidth, height: nil)).height }.max() ?? 0
-            return (indices, height)
-        }
+    /// 量出高度（变化时回调）。
+    func measuredHeight(_ action: @escaping (CGFloat) -> Void) -> some View {
+        onGeometryChange(for: CGFloat.self, of: { $0.size.height }, action: action)
     }
 }

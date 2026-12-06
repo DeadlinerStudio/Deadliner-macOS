@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 @testable import DeadlinerTestHost
 
@@ -164,5 +165,32 @@ final class TodayTests: XCTestCase {
     func testLifiMarkdownKeepsLinesAndSimplifiesBlocks() {
         let text = String(LifiMarkdown.attributed("### 建议顺序\n1. **先做 A**\n- 再做 B\n  * 子项").characters)
         XCTAssertEqual(text, "建议顺序\n1. 先做 A\n• 再做 B\n  • 子项")
+    }
+
+    func testIdeasAndLifiMoveLeftOnlyWhenTheRightColumnIsMuchLonger() {
+        // 左栏本来就长：不挪。
+        XCTAssertEqual(TodayBalance.moved(current: 0, main: 1200, side: 600, extras: [300, 200]), 0)
+        // 右栏明显更长：只挪 Lifi 就最平衡。
+        XCTAssertEqual(TodayBalance.moved(current: 0, main: 400, side: 600, extras: [300, 200]), 1)
+        // 右栏长很多：灵感也挪过去。
+        XCTAssertEqual(TodayBalance.moved(current: 0, main: 200, side: 900, extras: [300, 200]), 2)
+        // 内容小幅变化时留在原处（防抖）。
+        XCTAssertEqual(TodayBalance.moved(current: 1, main: 460, side: 600, extras: [300, 200]), 1)
+        // 左栏变得很长（例如展开了分组）：挪回右栏。
+        XCTAssertEqual(TodayBalance.moved(current: 2, main: 1500, side: 700, extras: [300, 200]), 0)
+        // 没有灵感与 Lifi（简洁、标准样式）。
+        XCTAssertEqual(TodayBalance.moved(current: 1, main: 300, side: 700, extras: []), 0)
+    }
+
+    func testSideColumnFollowsScrollingWithinTheTaskColumn() {
+        func shift(top: CGFloat, height: CGFloat = 400, container: CGFloat = 1200) -> CGFloat {
+            TodayStickyColumn<EmptyView>.shift(top: top, height: height, containerHeight: container, viewportTop: 50, viewportHeight: 800)
+        }
+        XCTAssertEqual(shift(top: 100), 0)                      // 还没滚到
+        XCTAssertEqual(shift(top: -300), 366)                   // 贴在工具栏下方
+        XCTAssertEqual(shift(top: -2000), 800)                  // 不超出左栏底部
+        XCTAssertEqual(shift(top: -100, height: 1000, container: 2000), 0)     // 比可见区域高：底部还没露出来
+        XCTAssertEqual(shift(top: -500, height: 1000, container: 2000), 284)     // 底部露出来后贴在底部
+        XCTAssertEqual(shift(top: -300, container: 380), 0)     // 右栏更长时不动
     }
 }

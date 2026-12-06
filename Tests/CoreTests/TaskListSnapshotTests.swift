@@ -258,6 +258,12 @@ final class TaskListSnapshotTests: XCTestCase {
         }
     }
 
+    private static func firstScrollView(in view: NSView) -> NSScrollView? {
+        if let scrollView = view as? NSScrollView { return scrollView }
+        for subview in view.subviews { if let found = firstScrollView(in: subview) { return found } }
+        return nil
+    }
+
     /// 「今天」页：宽窗口左右两栏、窄窗口上下排列（占位数据）。
     func testRenderTodayPage() throws {
         func habit(_ id: String, _ name: String, done: Int, target: Int, quantity: Bool = false,
@@ -327,6 +333,34 @@ final class TaskListSnapshotTests: XCTestCase {
                 name: "today-\(style.rawValue)-\(Int(width))-\(scheme == .dark ? "dark" : "light")"
             )
         }
+        // 左栏很长、往下滚：右栏跟着停在顶部；Lifi 的长回复折叠。
+        var many = tasks
+        for i in 0..<10 {
+            many.append(TaskItem(id: "more-\(i)", title: "进行中的示例 \(i + 1)", note: "", startAt: nil,
+                                 dueAt: now.addingTimeInterval(86400 * Double(3 + i)), state: .active, isStarred: false, categoryId: nil,
+                                 subtaskDone: 0, subtaskTotal: 0, createdAt: now.addingTimeInterval(-86400), updatedAt: nil))
+        }
+        let longReply = (1...14).map { "\($0). 示例建议第 \($0) 条" }.joined(separator: "\n")
+        for (scroll, name) in [(CGFloat(0), "today-full-long-top"), (900, "today-full-long-scrolled")] {
+            try capture(
+                TodayContent(tasks: many, categories: sampleCategories, habits: habits, now: now, style: .full,
+                             calendar: .events(events), focusSeconds: 4800, ideas: ideas, onAllowCalendar: {}, onAddIdea: { _ in },
+                             onOpenIdeas: {}, lifiBrief: TodayLifiBrief(phase: .done, reply: longReply, proposals: 0, date: now),
+                             lifiActions: lifi)
+                    .background(DeadlinerPalette.light.pageBg)
+                    .environment(\.palette, DeadlinerPalette.light).environment(\.colorScheme, .light),
+                size: NSSize(width: 1300, height: 900), scheme: .light, name: name, scrollBy: scroll
+            )
+        }
+        // 任务很少、右栏很长：灵感与 Lifi 放到左栏底部。
+        try capture(
+            TodayContent(tasks: Array(tasks.prefix(2)), categories: sampleCategories, habits: habits, now: now, style: .full,
+                         calendar: .events(events), focusSeconds: 4800, ideas: ideas, onAllowCalendar: {}, onAddIdea: { _ in },
+                         onOpenIdeas: {}, lifiActions: lifi)
+                .background(DeadlinerPalette.light.pageBg)
+                .environment(\.palette, DeadlinerPalette.light).environment(\.colorScheme, .light),
+            size: NSSize(width: 1300, height: 1100), scheme: .light, name: "today-full-few-tasks"
+        )
         // 还没允许读取日历时。
         try capture(
             TodayContent(tasks: tasks, categories: sampleCategories, habits: habits, now: now, style: .standard,
@@ -487,7 +521,8 @@ final class TaskListSnapshotTests: XCTestCase {
         }
     }
 
-    private func capture<V: View>(_ view: V, size: NSSize, scheme: ColorScheme, name: String, titled: Bool = false) throws {
+    private func capture<V: View>(_ view: V, size: NSSize, scheme: ColorScheme, name: String, titled: Bool = false,
+                                  scrollBy: CGFloat? = nil) throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("deadliner-snapshots", isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let hosting = NSHostingView(rootView: view)
@@ -505,6 +540,13 @@ final class TaskListSnapshotTests: XCTestCase {
         hosting.layoutSubtreeIfNeeded()
         RunLoop.main.run(until: Date().addingTimeInterval(titled ? 1.2 : 0.5))
         hosting.layoutSubtreeIfNeeded()
+        if let scrollBy, let scrollView = Self.firstScrollView(in: hosting) {
+            let clip = scrollView.contentView
+            clip.scroll(to: NSPoint(x: 0, y: clip.bounds.origin.y + scrollBy))
+            scrollView.reflectScrolledClipView(clip)
+            RunLoop.main.run(until: Date().addingTimeInterval(0.6))
+            hosting.layoutSubtreeIfNeeded()
+        }
         // 带标题栏时截取整个窗口框架（含工具栏），否则只截内容。
         let target: NSView = titled ? (window.contentView?.superview ?? hosting) : hosting
         let rep = try XCTUnwrap(target.bitmapImageRepForCachingDisplay(in: target.bounds))

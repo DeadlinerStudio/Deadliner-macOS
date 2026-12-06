@@ -268,6 +268,13 @@ struct TodayContent: View {
     var lifiActions: TodayLifiCard.Actions?
     /// 为传统样式滚动条预留的宽度（见 `ScrollerGutter`）。
     @State private var scrollerGutter = ScrollerGutter.width
+    /// 两栏各自固定内容的高度、灵感与 Lifi 的高度、左栏总高度（用于平衡两栏与右栏跟随滚动）。
+    @State private var mainHeight: CGFloat = 0
+    @State private var sideHeight: CGFloat = 0
+    @State private var extraHeights: [Extra: CGFloat] = [:]
+    @State private var mainColumnHeight: CGFloat = 0
+    /// 右栏明显更长时，右栏末尾有几个模块（Lifi，然后灵感）放在左栏底部（见 `TodayBalance`）。
+    @State private var movedExtras = 0
     @Environment(\.palette) private var t
 
     /// 两栏的最小宽度、习惯栏宽度、内容最大宽度，以及任务卡片的最小宽度。
@@ -280,7 +287,8 @@ struct TodayContent: View {
     static func taskColumnCount(pageWidth: CGFloat, layout: CardLayout) -> Int {
         let content = min(pageWidth - 48, maxWidth)
         let width = pageWidth >= twoColumnWidth ? content - 28 - habitColumnWidth : content
-        return TodayCardGrid.columns(width: width, maxColumns: layout.columnCount)
+        let fitting = Int((width + MiuixCard.gap) / (minCardWidth + MiuixCard.gap))
+        return max(1, min(layout.columnCount, fitting))
     }
 
     var body: some View {
@@ -288,6 +296,8 @@ struct TodayContent: View {
         GeometryReader { proxy in
             // 先扣掉滚动条的宽度：展开「尚未开始」等让内容超过一屏时，滚动条出现，卡片的位置和宽度不变。
             let width = max(0, proxy.size.width - scrollerGutter)
+            let columns = Array(repeating: GridItem(.flexible(), spacing: MiuixCard.gap),
+                                count: Self.taskColumnCount(pageWidth: width, layout: layout))
             ScrollView(.vertical) {
                 VStack(alignment: .leading, spacing: 22) {
                     summary(groups, width: width)
@@ -297,10 +307,37 @@ struct TodayContent: View {
                             .font(.callout)
                             .foregroundStyle(t.error)
                     }
-                    // 宽窗口：任务在左，日程、习惯等在右，两栏高度相差较大时把长的一栏末尾的模块挪到短的一栏；
+                    // 宽窗口：任务在左，日程、习惯等在右，右栏随滚动保持可见；右栏明显更长时灵感与 Lifi 放到左栏底部。
                     // 窄窗口上下排列：日程与习惯在上，灵感与 Lifi 在最后。
-                    TodayColumns(twoColumns: width >= Self.twoColumnWidth, sideWidth: Self.habitColumnWidth) {
-                        blocks(groups)
+                    if width >= Self.twoColumnWidth {
+                        HStack(alignment: .top, spacing: 28) {
+                            VStack(alignment: .leading, spacing: 22) {
+                                mainColumn(groups, columns: columns).measuredHeight { mainHeight = $0 }
+                                ForEach(extraKinds.suffix(movedExtras), id: \.self) { kind in
+                                    extra(kind).measuredHeight { extraHeights[kind] = $0 }
+                                }
+                            }
+                            .frame(maxWidth: .infinity, alignment: .topLeading)
+                            .measuredHeight { mainColumnHeight = $0 }
+                            TodayStickyColumn(viewportTop: proxy.safeAreaInsets.top, viewportHeight: proxy.size.height,
+                                              containerHeight: mainColumnHeight) {
+                                VStack(alignment: .leading, spacing: 22) {
+                                    sideTop.measuredHeight { sideHeight = $0 }
+                                    ForEach(extraKinds.dropLast(movedExtras), id: \.self) { kind in
+                                        extra(kind).measuredHeight { extraHeights[kind] = $0 }
+                                    }
+                                }
+                            }
+                            .frame(width: Self.habitColumnWidth)
+                        }
+                        .onChange(of: [mainHeight, sideHeight] + extraKinds.map { extraHeights[$0] ?? 0 }, initial: true) {
+                            movedExtras = TodayBalance.moved(current: movedExtras, main: mainHeight, side: sideHeight,
+                                                             extras: extraKinds.map { extraHeights[$0] ?? 0 })
+                        }
+                    } else {
+                        sideTop
+                        mainColumn(groups, columns: columns)
+                        ForEach(extraKinds, id: \.self) { extra($0) }
                     }
                 }
                 .readableWidth(Self.maxWidth)
@@ -310,6 +347,7 @@ struct TodayContent: View {
                 .frame(width: width)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .coordinateSpace(name: TodayStickyColumn<EmptyView>.space)
         }
         .environment(\.cardSweep, sweep)
         .onReceive(NotificationCenter.default.publisher(for: NSScroller.preferredScrollerStyleDidChangeNotification)) { _ in
@@ -355,48 +393,66 @@ struct TodayContent: View {
         seconds < 60 ? String(localized: "\(0)分钟") : FocusTexts.duration(seconds)
     }
 
-    // MARK: - 模块
+    // MARK: - 两栏
 
-    /// 页面上的各个模块，由 `TodayColumns` 分到两栏（`rank` 决定在栏内的先后）。
+    /// 任务一栏（完整样式在上方加接下来 7 天）。
+    private func mainColumn(_ groups: [TodayPlan.TaskGroup], columns: [GridItem]) -> some View {
+        VStack(alignment: .leading, spacing: 22) {
+            if style.showsWeek { TodayWeekStrip(days: TodayPlan.week(tasks, now: now)) }
+            VStack(alignment: .leading, spacing: 16) {
+                if !groups.contains(where: { $0.group != .completedToday }) && !isLoading {
+                    emptyTasks
+                }
+                ForEach(groups) { entry in
+                    taskSection(entry, columns: columns)
+                }
+            }
+        }
+    }
+
+    /// 日程（或时间轴）与习惯。
+    private var sideTop: some View {
+        VStack(alignment: .leading, spacing: 22) {
+            if style.showsAgenda {
+                TodayAgendaView(calendar: calendar,
+                                entries: TodayPlan.agenda(events: calendar.events, tasks: style.showsTimeline ? tasks : [], now: now),
+                                now: now, timeline: style.showsTimeline,
+                                onAllowCalendar: onAllowCalendar, onOpenTask: onOpenTask)
+            }
+            habitColumn
+        }
+    }
+
+    /// 右栏末尾可以挪到左栏的模块：灵感与 Lifi 今日建议（完整样式）。
+    enum Extra: Hashable { case ideas, lifi }
+
+    private var extraKinds: [Extra] {
+        var kinds: [Extra] = []
+        if style.showsIdeas && onAddIdea != nil { kinds.append(.ideas) }
+        if style.showsLifi && lifiActions != nil { kinds.append(.lifi) }
+        return kinds
+    }
+
     @ViewBuilder
-    private func blocks(_ groups: [TodayPlan.TaskGroup]) -> some View {
-        if style.showsAgenda {
-            TodayAgendaView(calendar: calendar,
-                            entries: TodayPlan.agenda(events: calendar.events, tasks: style.showsTimeline ? tasks : [], now: now),
-                            now: now, timeline: style.showsTimeline,
-                            onAllowCalendar: onAllowCalendar, onOpenTask: onOpenTask)
-                .todayBlock(.init(home: .side, rank: 0))
-        }
-        habitColumn
-            .todayBlock(.init(home: .side, rank: 1))
-        if style.showsWeek {
-            TodayWeekStrip(days: TodayPlan.week(tasks, now: now))
-                .todayBlock(.init(home: .main, rank: 2))
-        }
-        if !groups.contains(where: { $0.group != .completedToday }) && !isLoading {
-            emptyTasks
-                .todayBlock(.init(home: .main, rank: 2.5))
-        }
-        ForEach(Array(groups.enumerated()), id: \.element.id) { offset, entry in
-            taskSection(entry)
-                .todayBlock(.init(home: .main, rank: 3 + Double(offset) / 10, movable: true, isGroup: true))
-        }
-        if style.showsIdeas, let onAddIdea {
-            TodayIdeasCard(ideas: ideas, now: now, onAdd: onAddIdea, onOpen: onOpenIdeas)
-                .todayBlock(.init(home: .side, rank: 9, movable: true))
-        }
-        if style.showsLifi, let lifiActions {
-            TodayLifiCard(brief: lifiBrief.flatMap { brief in
-                              brief.date.map { Calendar.current.isDate($0, inSameDayAs: now) } == true ? brief : nil
-                          },
-                          actions: lifiActions)
-                .todayBlock(.init(home: .side, rank: 10, movable: true))
+    private func extra(_ kind: Extra) -> some View {
+        switch kind {
+        case .ideas:
+            if let onAddIdea {
+                TodayIdeasCard(ideas: ideas, now: now, onAdd: onAddIdea, onOpen: onOpenIdeas)
+            }
+        case .lifi:
+            if let lifiActions {
+                TodayLifiCard(brief: lifiBrief.flatMap { brief in
+                                  brief.date.map { Calendar.current.isDate($0, inSameDayAs: now) } == true ? brief : nil
+                              },
+                              actions: lifiActions)
+            }
         }
     }
 
     // MARK: - 任务
 
-    private func taskSection(_ entry: TodayPlan.TaskGroup) -> some View {
+    private func taskSection(_ entry: TodayPlan.TaskGroup, columns: [GridItem]) -> some View {
         let isCollapsed = collapsed.wrappedValue.contains(entry.group)
         return VStack(alignment: .leading, spacing: 8) {
             Button {
@@ -421,7 +477,7 @@ struct TodayContent: View {
             .buttonStyle(.plain)
             .help(isCollapsed ? "展开" : "收起")
             if !isCollapsed {
-                TodayCardGrid(maxColumns: layout.columnCount) {
+                LazyVGrid(columns: columns, spacing: MiuixCard.gap) {
                     ForEach(entry.tasks) { task in
                         TaskCard(task: task, category: task.categoryId.flatMap { categories[$0] }, now: now,
                                  actions: taskActions?(task))

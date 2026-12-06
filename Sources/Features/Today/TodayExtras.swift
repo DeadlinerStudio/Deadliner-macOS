@@ -607,7 +607,13 @@ struct TodayLifiCard: View {
     /// 今天还没有安排过时为 nil。
     let brief: TodayLifiBrief?
     let actions: Actions
+    @State private var expanded = false
+    @State private var fullHeight: CGFloat = 0
+    @State private var shownHeight: CGFloat = 0
     @Environment(\.palette) private var t
+
+    /// 回复超过这么多行时折叠，点「展开」看全部（卡片不会把右栏撑得太长）。
+    static let collapsedLines = 8
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -622,15 +628,7 @@ struct TodayLifiCard: View {
             }
             VStack(alignment: .leading, spacing: 12) {
                 if let brief {
-                    if !brief.reply.isEmpty {
-                        Text(LifiMarkdown.attributed(brief.reply))
-                            .font(.system(size: 13))
-                            .foregroundStyle(t.onSurface)
-                            .lineSpacing(3)
-                            .textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
+                    if !brief.reply.isEmpty { reply(brief.reply) }
                     phase(brief)
                 } else {
                     intro
@@ -639,6 +637,33 @@ struct TodayLifiCard: View {
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
             .miuixCardBackground(.purple, palette: t, opacity: 0.1)
+        }
+    }
+
+    /// 回复正文；超过 `collapsedLines` 行时折叠（比较限制行数前后的高度判断是否被截断）。
+    private func reply(_ text: String) -> some View {
+        let attributed = LifiMarkdown.attributed(text)
+        func body(_ limit: Int?) -> some View {
+            Text(attributed)
+                .font(.system(size: 13))
+                .foregroundStyle(t.onSurface)
+                .lineSpacing(3)
+                .lineLimit(limit)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        return VStack(alignment: .leading, spacing: 6) {
+            body(expanded ? nil : Self.collapsedLines)
+                .textSelection(.enabled)
+                .measuredHeight { shownHeight = $0 }
+                .background(alignment: .top) {
+                    body(nil).hidden().measuredHeight { fullHeight = $0 }
+                }
+            if expanded || fullHeight > shownHeight + 1 {
+                Button(expanded ? "收起" : "展开") { withAnimation(.easeOut(duration: 0.2)) { expanded.toggle() } }
+                    .buttonStyle(.borderless)
+                    .font(.caption.weight(.semibold))
+            }
         }
     }
 
