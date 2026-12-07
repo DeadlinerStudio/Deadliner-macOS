@@ -265,6 +265,25 @@ final class TaskListSnapshotTests: XCTestCase {
     }
 
     /// 「今天」页：宽窗口左右两栏、窄窗口上下排列（占位数据）。
+    /// 任务统计的分享窗口（占位数据）。
+    func testRenderStatsShareSheet() throws {
+        let calendar = OverviewPeriod.calendar
+        let start = calendar.date(from: DateComponents(year: 2026, month: 11, day: 1))!
+        let end = calendar.date(from: DateComponents(year: 2026, month: 11, day: 30))!
+        let daily = (0..<30).map { OverviewStore.DayCount(date: OverviewPeriod.key(calendar.date(byAdding: .day, value: $0, to: start)!), completed: ($0 * 7) % 5) }
+        let review = OverviewStore.MonthReview(daily: daily, totalTasks: 48, completedTasks: 39, completionRate: 81, overdueTasks: 3,
+                                               mostActivePeriod: .evening, averageCompletionMinutes: 1500)
+        let data = StatsShareData.range(scope: .selectedMonth, start: start, end: end, review: review,
+                                        distribution: OverviewStore.History(completed: 39, pending: 9, abandoned: 2, overdue: 3),
+                                        periods: [], timing: [:], focus: nil,
+                                        now: calendar.date(from: DateComponents(year: 2026, month: 12, day: 7, hour: 12))!)
+        for (name, tokens, scheme) in [("stats-share-sheet-light", DeadlinerPalette.light, ColorScheme.light),
+                                       ("stats-share-sheet-dark", DeadlinerPalette.dark, ColorScheme.dark)] {
+            try capture(StatsShareSheet(data: data).background(tokens.groupBg).environment(\.palette, tokens).environment(\.colorScheme, scheme),
+                        size: NSSize(width: 860, height: 720), scheme: scheme, name: name, titled: true)
+        }
+    }
+
     func testRenderTodayPage() throws {
         func habit(_ id: String, _ name: String, done: Int, target: Int, quantity: Bool = false,
                    window: HabitItem.GoalWindow = .scheduledDay) -> HabitItem {

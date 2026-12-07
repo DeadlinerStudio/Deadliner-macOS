@@ -110,6 +110,7 @@ struct OverviewWorkbench: View {
     @State private var draftEnd = Date()
     @State private var rangeError: String?
     @State private var insight = MonthlyInsightStore.shared
+    @State private var sharing: StatsShareData?
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.palette) private var t
 
@@ -258,10 +259,14 @@ struct OverviewWorkbench: View {
         HStack {
             Text("任务统计").font(.title2.bold())
             Spacer()
+            Button("分享", systemImage: "square.and.arrow.up") { sharing = shareData }
+                .disabled(shareData == nil)
+                .help("把当前范围的统计做成图片分享")
             Picker("范围", selection: $scope) {
                 ForEach(OverviewScope.allCases) { Text($0.title).tag($0) }
             }.frame(width: 180).onChange(of: scope) { loadRange() }
         }
+        .sheet(item: $sharing) { StatsShareSheet(data: $0) }
         if scope == .selectedMonth { monthControls }
         if scope == .custom {
             HStack {
@@ -311,6 +316,20 @@ struct OverviewWorkbench: View {
                 .font(.caption).foregroundStyle(.secondary)
             if !review.completedTitles.isEmpty { OverviewTitlesCard(review: review, title: String(localized: "\(rangePhrase)内完成的任务")) }
         }
+    }
+
+    /// 分享卡片的数据：当前范围的统计加载完成后才有。
+    private var shareData: StatsShareData? {
+        if scope == .allTime {
+            guard store.errorMessage == nil else { return nil }
+            let timing = store.monthTimings.values.reduce(into: [CompletionTiming: Int]()) { total, month in
+                for (key, count) in month { total[key, default: 0] += count }
+            }
+            return .allTime(history: store.history, periods: store.periods, monthly: store.monthly, timing: timing)
+        }
+        guard rangeError == nil, !store.intervalLoading, store.intervalError == nil, let review = store.interval else { return nil }
+        return .range(scope: scope, start: start, end: end, review: review, distribution: store.intervalDistribution,
+                      periods: store.intervalPeriods, timing: store.intervalTiming, focus: store.focusInterval)
     }
 
     /// 当前范围的具体说法：「11月」「近30天」「2026年」「5月1日–6月2日」，用在卡片标题里代替「所选区间」。

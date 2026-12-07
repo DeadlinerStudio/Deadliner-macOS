@@ -899,6 +899,16 @@
         }
       }
     },
+    "Deadliner 任务统计 %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deadliner task stats %@"
+          }
+        }
+      }
+    },
     "Deadliner 目录已存在": {
       "localizations": {
         "en": {
@@ -1644,6 +1654,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Focus %@"
+          }
+        }
+      }
+    },
+    "专注 %@ · %lld 次": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "new",
+            "value": "专注 %1$@ · %2$lld 次"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Focus %@ · %lld sessions"
           }
         }
       }
@@ -3020,6 +3046,16 @@
         }
       }
     },
+    "共 %lld 天": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld days"
+          }
+        }
+      }
+    },
     "关于": {
       "localizations": {
         "en": {
@@ -3166,6 +3202,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Share"
+          }
+        }
+      }
+    },
+    "分享…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Share…"
+          }
+        }
+      }
+    },
+    "分享任务统计": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Share task stats"
           }
         }
       }
@@ -3506,6 +3562,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "One column"
+          }
+        }
+      }
+    },
+    "单日最多": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Best day"
           }
         }
       }
@@ -4252,6 +4318,16 @@
         }
       }
     },
+    "图片宽 1080 像素，只包含统计数字，不包含任务标题。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The image is 1080 pixels wide and contains only numbers, no task titles."
+          }
+        }
+      }
+    },
     "在 %@ 没有找到同步文件。\n\n如果手机已经在使用同步，通常是服务器地址不一致（例如少了一层文件夹）。请对照手机「云与同步 → WebDAV」中的地址。\n\n只有这是第一台开始同步的设备时，才选择「新建同步文件」。": {
       "localizations": {
         "en": {
@@ -4623,6 +4699,16 @@
         }
       }
     },
+    "夜幕": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Night"
+          }
+        }
+      }
+    },
     "夜深了，早点休息": {
       "localizations": {
         "en": {
@@ -4685,6 +4771,26 @@
           "stringUnit": {
             "state": "new",
             "value": "子任务（已完成 %1$lld / %2$lld）"
+          }
+        }
+      }
+    },
+    "存储为 PNG…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save as PNG…"
+          }
+        }
+      }
+    },
+    "存储失败：%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t save: %@"
           }
         }
       }
@@ -4829,6 +4935,16 @@
         }
       }
     },
+    "完成活动": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Completions"
+          }
+        }
+      }
+    },
     "完成活动与当前状态": {
       "localizations": {
         "en": {
@@ -4855,6 +4971,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Completion rate"
+          }
+        }
+      }
+    },
+    "完成的任务": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tasks completed"
           }
         }
       }
@@ -5349,6 +5475,16 @@
         }
       }
     },
+    "已存储到「%@」。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saved to “%@”."
+          }
+        }
+      }
+    },
     "已存在的文件不会被覆盖": {
       "localizations": {
         "en": {
@@ -5481,6 +5617,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Denied"
+          }
+        }
+      }
+    },
+    "已拷贝图片，可以直接粘贴到聊天或文档里。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Image copied. Paste it into a chat or document."
           }
         }
       }
@@ -6272,6 +6418,16 @@
         }
       }
     },
+    "截至 %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "As of %@"
+          }
+        }
+      }
+    },
     "所有未完成、未放弃的任务": {
       "localizations": {
         "en": {
@@ -6494,6 +6650,16 @@
         }
       }
     },
+    "把当前范围的统计做成图片分享": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Share the stats for this range as an image"
+          }
+        }
+      }
+    },
     "把这周要交付的任务排一下优先级": {
       "localizations": {
         "en": {
@@ -6520,6 +6686,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Deny"
+          }
+        }
+      }
+    },
+    "拷贝图片": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy image"
           }
         }
       }
@@ -6610,6 +6786,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Sort"
+          }
+        }
+      }
+    },
+    "排版": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Layout"
           }
         }
       }
@@ -7277,6 +7463,16 @@
         }
       }
     },
+    "无法生成图片": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t create the image"
+          }
+        }
+      }
+    },
     "无法生成复盘图片": {
       "localizations": {
         "en": {
@@ -7807,6 +8003,16 @@
         }
       }
     },
+    "最多的一月": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Best month"
+          }
+        }
+      }
+    },
     "最活跃时段": {
       "localizations": {
         "en": {
@@ -7867,6 +8073,16 @@
         }
       }
     },
+    "最长连续": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Longest streak"
+          }
+        }
+      }
+    },
     "月": {
       "localizations": {
         "en": {
@@ -7883,6 +8099,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Month"
+          }
+        }
+      }
+    },
+    "月均完成": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Monthly average"
           }
         }
       }
@@ -8580,6 +8806,16 @@
         }
       }
     },
+    "概要": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Summary"
+          }
+        }
+      }
+    },
     "概览": {
       "localizations": {
         "en": {
@@ -9097,6 +9333,26 @@
         }
       }
     },
+    "每格一个月": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "One square per month"
+          }
+        }
+      }
+    },
+    "每格一天": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "One square per day"
+          }
+        }
+      }
+    },
     "每次记录": {
       "localizations": {
         "en": {
@@ -9257,12 +9513,32 @@
         }
       }
     },
+    "活动": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Activity"
+          }
+        }
+      }
+    },
     "活动分布": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Activity distribution"
+          }
+        }
+      }
+    },
+    "活跃天数": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Active days"
           }
         }
       }
@@ -9437,6 +9713,16 @@
         }
       }
     },
+    "清新": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fresh"
+          }
+        }
+      }
+    },
     "清空": {
       "localizations": {
         "en": {
@@ -9503,6 +9789,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Idea Details"
+          }
+        }
+      }
+    },
+    "炫彩": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vivid"
           }
         }
       }
@@ -9623,6 +9919,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Amber"
+          }
+        }
+      }
+    },
+    "生成于 %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Generated %@"
           }
         }
       }
@@ -10153,6 +10459,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Total focus"
+          }
+        }
+      }
+    },
+    "纸本": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paper"
           }
         }
       }
@@ -11095,6 +11411,16 @@
         }
       }
     },
+    "较前 30 天": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "vs. previous 30 days"
+          }
+        }
+      }
+    },
     "较前一时段": {
       "localizations": {
         "en": {
@@ -11957,6 +12283,16 @@
         }
       }
     },
+    "长图": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Long"
+          }
+        }
+      }
+    },
     "阅读论文": {
       "localizations": {
         "en": {
@@ -12103,6 +12439,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Color and category"
+          }
+        }
+      }
+    },
+    "风格": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Style"
+          }
+        }
+      }
+    },
+    "高度随内容": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fits content"
           }
         }
       }
