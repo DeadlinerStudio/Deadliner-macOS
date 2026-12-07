@@ -460,6 +460,16 @@
         }
       }
     },
+    "%lld 次": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld"
+          }
+        }
+      }
+    },
     "%lld 次专注": {
       "localizations": {
         "en": {
@@ -1598,6 +1608,16 @@
         }
       }
     },
+    "与前一时段比较": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compare with previous period"
+          }
+        }
+      }
+    },
     "与安卓相同：从一段文字中识别任务（快速添加的「AI 识别」）时，这段话会附在原文之前，例如「默认截止时间为当天 23:59」「课程名放在标题开头」。留空则不附加。": {
       "localizations": {
         "en": {
@@ -1660,16 +1680,16 @@
     },
     "专注 %@ · %lld 次": {
       "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "new",
-            "value": "专注 %1$@ · %2$lld 次"
-          }
-        },
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Focus %@ · %lld sessions"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "new",
+            "value": "专注 %1$@ · %2$lld 次"
           }
         }
       }
@@ -1680,6 +1700,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Focusing"
+          }
+        }
+      }
+    },
+    "专注分类": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Focus by category"
           }
         }
       }
@@ -3076,12 +3106,32 @@
         }
       }
     },
+    "其他": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Other"
+          }
+        }
+      }
+    },
     "其他进行中": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Other in progress"
+          }
+        }
+      }
+    },
+    "内容": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Content"
           }
         }
       }
@@ -3572,6 +3622,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Best day"
+          }
+        }
+      }
+    },
+    "卡片": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cards"
           }
         }
       }
@@ -4318,12 +4378,22 @@
         }
       }
     },
-    "图片宽 1080 像素，只包含统计数字，不包含任务标题。": {
+    "图片宽 1080 像素，不包含任务标题。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The image is 1080 pixels wide and contains only numbers, no task titles."
+            "value": "The image is 1080 pixels wide and doesn't include task titles."
+          }
+        }
+      }
+    },
+    "图表": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Charts"
           }
         }
       }
@@ -4515,6 +4585,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Increase"
+          }
+        }
+      }
+    },
+    "墨黑": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ink"
           }
         }
       }
@@ -5954,6 +6034,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Aurora"
+          }
+        }
+      }
+    },
+    "应用名称": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App name"
           }
         }
       }
@@ -7613,6 +7703,16 @@
         }
       }
     },
+    "日期范围": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Date range"
+          }
+        }
+      }
+    },
     "日程读取系统日历中今天的事件，第一次使用时需要允许读取日历；在「从日历导入」中取消勾选的日历不会显示。只影响这台 Mac。": {
       "localizations": {
         "en": {
@@ -8600,6 +8700,26 @@
         }
       }
     },
+    "杂志": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Editorial"
+          }
+        }
+      }
+    },
+    "极简": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Minimal"
+          }
+        }
+      }
+    },
     "查看": {
       "localizations": {
         "en": {
@@ -8786,6 +8906,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Forest Isle"
+          }
+        }
+      }
+    },
+    "森林": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Forest"
           }
         }
       }
@@ -9329,6 +9459,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Monthly trend"
+          }
+        }
+      }
+    },
+    "每条一周": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "One bar per week"
+          }
+        }
+      }
+    },
+    "每条一天": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "One bar per day"
           }
         }
       }
@@ -9933,6 +10083,16 @@
         }
       }
     },
+    "生成日期": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Date generated"
+          }
+        }
+      }
+    },
     "生成洞察": {
       "localizations": {
         "en": {
@@ -10179,6 +10339,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Memory fragments (%lld)"
+          }
+        }
+      }
+    },
+    "票据": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Receipt"
           }
         }
       }
@@ -10769,6 +10939,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Custom range"
+          }
+        }
+      }
+    },
+    "节奏": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rhythm"
           }
         }
       }
@@ -11793,6 +11973,22 @@
         }
       }
     },
+    "这个排版最多放 %lld 个数字，已选 %lld 个。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "new",
+            "value": "这个排版最多放 %1$lld 个数字，已选 %2$lld 个。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This layout fits up to %1$lld numbers. %2$lld selected."
+          }
+        }
+      }
+    },
     "这个月没有任务": {
       "localizations": {
         "en": {
@@ -12239,6 +12435,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Set Up Sync"
+          }
+        }
+      }
+    },
+    "配色": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Colors"
           }
         }
       }

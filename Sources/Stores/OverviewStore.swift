@@ -108,6 +108,17 @@ final class OverviewStore {
         }
 
         func seconds(on date: String) -> Int { daily.first { $0.start == date }?.seconds ?? 0 }
+
+        /// 最多显示几类（一学期的课程也放得下）。
+        static let categoryLimit = 12
+
+        /// 显示用的分类，从多到少：超过 12 类时，第 12 类起合并成「其他」。
+        var shownCategories: [(title: String, seconds: Int, isOther: Bool)] {
+            let sorted = categories.filter { $0.seconds > 0 }.sorted { $0.seconds > $1.seconds }
+            guard sorted.count > Self.categoryLimit else { return sorted.map { ($0.title, $0.seconds, false) } }
+            let rest = sorted.dropFirst(Self.categoryLimit - 1).reduce(0) { $0 + $1.seconds }
+            return sorted.prefix(Self.categoryLimit - 1).map { ($0.title, $0.seconds, false) } + [(String(localized: "其他"), rest, true)]
+        }
     }
 
     /// 趋势用的专注序列（Core `focusStatistics.overview`）。

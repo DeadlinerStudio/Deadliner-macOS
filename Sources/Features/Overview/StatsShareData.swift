@@ -42,6 +42,8 @@ struct StatsShareData: Equatable, Identifiable {
     var timing: [CompletionTiming: Int]
     var focusSeconds = 0
     var focusSessions = 0
+    /// 专注按分类的时长，从多到少（最多 12 类，再多合并成「其他」）。
+    var focusSlices: [FocusSlice] = []
     var isAllTime = false
     /// 今天（`yyyy-MM-dd`）：之后的日子不计入天数统计。
     var today: String
@@ -49,6 +51,14 @@ struct StatsShareData: Equatable, Identifiable {
     var generated: String
 
     var id: String { "\(title)|\(span)|\(generated)" }
+
+    /// 一个分类的专注时长；`isOther` 为合并后的「其他」。
+    struct FocusSlice: Equatable, Identifiable {
+        let title: String
+        let seconds: Int
+        var isOther = false
+        var id: String { isOther ? "\u{1}other" : title }
+    }
 
     // MARK: 生成
 
@@ -71,13 +81,15 @@ struct StatsShareData: Equatable, Identifiable {
             averageCompletionMinutes: review.averageCompletionMinutes,
             mostActivePeriod: review.mostActivePeriod,
             comparisonLabel: comparison,
-            previousCompletionRate: review.previousCompletionRate,
+            // 前一时段没有任务时完成率无从比较（否则会写成「+81%」）。
+            previousCompletionRate: review.previousTotalTasks > 0 ? review.previousCompletionRate : nil,
             previousOverdue: review.previousOverdueTasks,
             activity: .days(days),
             periods: periods,
             timing: timing,
             focusSeconds: focus?.totalSeconds ?? 0,
             focusSessions: focus?.sessions ?? 0,
+            focusSlices: (focus?.shownCategories ?? []).map { FocusSlice(title: $0.title, seconds: $0.seconds, isOther: $0.isOther) },
             today: today,
             generated: generatedText(now)
         )
@@ -155,6 +167,12 @@ struct StatsShareData: Equatable, Identifiable {
             best = max(best, run)
         }
         return best
+    }
+
+    /// 平均每天完成（到今天为止）。
+    var dailyAverage: Double {
+        let days = elapsedDays
+        return days.isEmpty ? 0 : Double(days.reduce(0) { $0 + $1.completed }) / Double(days.count)
     }
 
     /// 完成最多的一天。

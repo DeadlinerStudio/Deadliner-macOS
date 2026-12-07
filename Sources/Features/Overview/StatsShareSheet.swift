@@ -2,11 +2,19 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// 「任务统计」的分享窗口：左边预览卡片，右边选排版、风格，拷贝、存储或分享图片。
+/// 「任务统计」的分享窗口：左边预览卡片，右边选排版、风格、配色与要放的内容，下面拷贝、存储或分享图片。
 struct StatsShareSheet: View {
     let data: StatsShareData
-    @AppStorage(StatsShareSettings.styleKey) private var style = StatsShareStyle.fresh
     @AppStorage(StatsShareSettings.layoutKey) private var layout = StatsShareLayout.summary
+    @AppStorage(StatsShareSettings.styleKey) private var style = StatsShareStyle.cards
+    @AppStorage(StatsShareSettings.paletteKey) private var palette = StatsSharePalette.fresh
+    @AppStorage(StatsShareSettings.sectionsKey) private var sectionsRaw: String?
+    @AppStorage(StatsShareSettings.comparisonKey) private var comparison = true
+    @AppStorage(StatsShareSettings.spanKey) private var showSpan = true
+    @AppStorage(StatsShareSettings.generatedKey) private var generated = true
+    @AppStorage(StatsShareSettings.brandKey) private var brand = true
+    /// 当前排版勾选的数字（按排版与「是否全部时间」分别保存）。
+    @State private var items: [StatsShareItem] = []
     @State private var message: String?
     @State private var anchor: NSView?
     @Environment(\.dismiss) private var dismiss
@@ -22,56 +30,61 @@ struct StatsShareSheet: View {
                 Spacer()
                 Button("完成") { dismiss() }.keyboardShortcut(.cancelAction)
             }
-            .padding(.horizontal, 24).padding(.vertical, 18)
+            .padding(.horizontal, 24).padding(.vertical, 16)
             Divider()
             HStack(spacing: 0) {
-                ScrollView {
-                    StatsShareCard(data: data, style: style, layout: layout)
-                        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-                        .shadow(color: .black.opacity(0.18), radius: 16, y: 6)
-                        .padding(28)
-                        .frame(maxWidth: .infinity)
-                        .animation(.easeInOut(duration: 0.2), value: layout)
+                VStack(spacing: 0) {
+                    ScrollView {
+                        card
+                            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                            .shadow(color: .black.opacity(0.18), radius: 16, y: 6)
+                            .padding(28)
+                            .frame(maxWidth: .infinity)
+                            .animation(.easeInOut(duration: 0.2), value: layout)
+                    }
+                    .background(t.onSurface.opacity(0.04))
+                    Divider()
+                    actions
                 }
-                .background(t.onSurface.opacity(0.04))
                 Divider()
-                controls.frame(width: 268)
+                ScrollView { controls.padding(20) }
+                    .frame(width: 308)
             }
         }
-        .frame(width: 860, height: 720)
+        .frame(width: 940, height: 760)
+        .onAppear(perform: loadItems)
+        .onChange(of: layout) { loadItems() }
     }
 
-    private var controls: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("排版").font(.headline)
-            HStack(spacing: 8) {
-                ForEach(StatsShareLayout.allCases) { option in
-                    LayoutOption(layout: option, selected: option == layout) { layout = option }
-                }
-            }
-            Text("风格").font(.headline).padding(.top, 6)
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
-                ForEach(StatsShareStyle.allCases) { option in
-                    StyleOption(style: option, selected: option == style) { style = option }
-                }
-            }
-            Spacer()
-            VStack(spacing: 8) {
-                Button(action: copy) { Label("拷贝图片", systemImage: "doc.on.doc").frame(maxWidth: .infinity) }
-                Button(action: save) { Label("存储为 PNG…", systemImage: "square.and.arrow.down").frame(maxWidth: .infinity) }
-                Button(action: share) { Label("分享…", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity) }
-                    .buttonStyle(.borderedProminent)
-                    .background(SharingAnchor { anchor = $0 })
-            }
-            .controlSize(.large)
-            Text(message ?? String(localized: "图片宽 1080 像素，只包含统计数字，不包含任务标题。"))
+    private var card: StatsShareCard {
+        StatsShareCard(data: data, layout: layout, style: style, palette: palette, options: options)
+    }
+
+    private var options: StatsShareOptions {
+        StatsShareOptions(items: items, sections: sections, comparison: comparison, span: showSpan, generated: generated, brand: brand)
+    }
+
+    private var sections: [StatsShareSection] {
+        StatsShareSettings.decode(sectionsRaw) ?? StatsShareSection.allCases
+    }
+
+    // MARK: 拷贝、存储、分享
+
+    private var actions: some View {
+        HStack(spacing: 10) {
+            Text(message ?? String(localized: "图片宽 1080 像素，不包含任务标题。"))
                 .font(.caption).foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+                .lineLimit(2).fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 12)
+            Button(action: copy) { Label("拷贝图片", systemImage: "doc.on.doc") }
+            Button(action: save) { Label("存储为 PNG…", systemImage: "square.and.arrow.down") }
+            Button(action: share) { Label("分享…", systemImage: "square.and.arrow.up") }
+                .buttonStyle(.borderedProminent)
+                .background(SharingAnchor { anchor = $0 })
         }
-        .padding(20)
+        .controlSize(.large)
+        .padding(.horizontal, 20).padding(.vertical, 12)
     }
-
-    private var card: some View { StatsShareCard(data: data, style: style, layout: layout) }
 
     private var fileName: String {
         let title = data.title.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
@@ -105,12 +118,137 @@ struct StatsShareSheet: View {
               let anchor else { message = String(localized: "无法生成图片"); return }
         NSSharingServicePicker(items: [url]).show(relativeTo: anchor.bounds, of: anchor, preferredEdge: .minY)
     }
-}
 
-/// 分享窗口记住上次选的风格与排版。
-enum StatsShareSettings {
-    static let styleKey = "overview.share.style"
-    static let layoutKey = "overview.share.layout"
+    // MARK: 选项
+
+    private var controls: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("排版").font(.headline)
+            HStack(spacing: 8) {
+                ForEach(StatsShareLayout.allCases) { option in
+                    LayoutOption(layout: option, selected: option == layout) { layout = option }
+                }
+            }
+
+            Text("风格").font(.headline).padding(.top, 8)
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
+                ForEach(StatsShareStyle.allCases) { option in
+                    StyleOption(data: data, style: option, palette: palette, selected: option == style) { style = option }
+                }
+            }
+
+            HStack(alignment: .firstTextBaseline) {
+                Text("配色").font(.headline)
+                Spacer()
+                Text(verbatim: palette.title).font(.callout).foregroundStyle(.secondary)
+            }
+            .padding(.top, 8)
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 8) {
+                ForEach(StatsSharePalette.allCases) { option in
+                    PaletteOption(palette: option, selected: option == palette) { palette = option }
+                }
+            }
+
+            content.padding(.top, 8)
+        }
+    }
+
+    private var content: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("内容").font(.headline)
+                Spacer()
+                Button("恢复默认", action: resetContent).buttonStyle(.link).font(.callout)
+            }
+            if let capacity = layout.capacity {
+                Text("这个排版最多放 \(capacity) 个数字，已选 \(selectedCount) 个。")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            ForEach(StatsShareItem.Group.allCases) { group in
+                let available = group.items.filter { $0.isAvailable(allTime: data.isAllTime) }
+                if !available.isEmpty {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(verbatim: group.title).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                        checkboxGrid(available.map { item in
+                            (item.title, binding(item), !items.contains(item) && isFull)
+                        })
+                    }
+                }
+            }
+            if layout == .report {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("图表").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                    checkboxGrid(StatsShareSection.allCases.filter { $0.isAvailable(allTime: data.isAllTime) }.map { section in
+                        (section.title, binding(section), false)
+                    })
+                }
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                Text("其他").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                checkboxGrid([
+                    (String(localized: "与前一时段比较"), $comparison, data.comparisonLabel == nil),
+                    (String(localized: "日期范围"), $showSpan, false),
+                    (String(localized: "生成日期"), $generated, false),
+                    (String(localized: "应用名称"), $brand, false),
+                ])
+            }
+        }
+    }
+
+    /// 两栏勾选框；英文标题较长，用一栏。
+    private func checkboxGrid(_ rows: [(title: String, isOn: Binding<Bool>, disabled: Bool)]) -> some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8, alignment: .leading), count: AppLanguage.isEnglish ? 1 : 2),
+                  alignment: .leading, spacing: 6) {
+            ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                Toggle(isOn: row.isOn) { Text(verbatim: row.title).lineLimit(1).truncationMode(.tail) }
+                    .toggleStyle(.checkbox)
+                    .disabled(row.disabled)
+                    .help(row.title)
+            }
+        }
+    }
+
+    // MARK: 勾选的数字
+
+    private var itemsKey: String { StatsShareSettings.itemsKey(layout, allTime: data.isAllTime) }
+    private var selectedCount: Int { items.filter { $0.isAvailable(allTime: data.isAllTime) }.count }
+    private var isFull: Bool { layout.capacity.map { selectedCount >= $0 } ?? false }
+
+    private func loadItems() {
+        items = StatsShareSettings.decode(UserDefaults.standard.string(forKey: itemsKey))
+            ?? StatsShareItem.defaults(for: layout, allTime: data.isAllTime)
+    }
+
+    private func binding(_ item: StatsShareItem) -> Binding<Bool> {
+        Binding(
+            get: { items.contains(item) },
+            set: { on in
+                let next = items.filter { $0 != item } + (on ? [item] : [])
+                items = StatsShareItem.allCases.filter(next.contains)
+                UserDefaults.standard.set(StatsShareSettings.encode(items), forKey: itemsKey)
+            }
+        )
+    }
+
+    private func binding(_ section: StatsShareSection) -> Binding<Bool> {
+        Binding(
+            get: { sections.contains(section) },
+            set: { on in
+                let next = sections.filter { $0 != section } + (on ? [section] : [])
+                sectionsRaw = StatsShareSettings.encode(StatsShareSection.allCases.filter(next.contains))
+            }
+        )
+    }
+
+    private func resetContent() {
+        UserDefaults.standard.removeObject(forKey: itemsKey)
+        loadItems()
+        sectionsRaw = nil
+        comparison = true
+        showSpan = true
+        generated = true
+        brand = true
+    }
 }
 
 /// 把卡片画成 PNG（3 倍，宽 1080 像素），以及拷贝、临时文件。
@@ -161,7 +299,7 @@ private struct LayoutOption: View {
                     .frame(width: size.width, height: size.height)
                     .frame(height: 40)
                 Text(verbatim: layout.title).font(.callout.weight(selected ? .semibold : .regular))
-                Text(verbatim: layout.ratio).font(.caption2).foregroundStyle(.secondary)
+                Text(verbatim: layout.ratio).font(.caption2).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 8)
@@ -174,36 +312,72 @@ private struct LayoutOption: View {
     }
 }
 
-/// 风格选项：风格的背景色块与名称。
+/// 风格选项：用当前配色画一张缩小的概要卡片。
 private struct StyleOption: View {
+    let data: StatsShareData
     let style: StatsShareStyle
+    let palette: StatsSharePalette
+    let selected: Bool
+    let action: () -> Void
+    @Environment(\.palette) private var t
+
+    private static let width: CGFloat = 129
+
+    var body: some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 0) {
+                StatsShareCard(data: data, layout: .summary, style: style, palette: palette,
+                               options: .defaults(for: .summary, allTime: data.isAllTime))
+                    .scaleEffect(Self.width / StatsShareCard.width, anchor: .topLeading)
+                    .frame(width: Self.width, height: Self.width, alignment: .topLeading)
+                    .clipped()
+                    .allowsHitTesting(false)
+                Text(verbatim: style.title).font(.callout.weight(selected ? .semibold : .regular))
+                    .padding(.horizontal, 9).padding(.vertical, 6)
+            }
+            .frame(width: Self.width)
+            .background(t.onSurface.opacity(0.04))
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(selected ? t.primary : t.onSurface.opacity(0.12), lineWidth: selected ? 2 : 1))
+            .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text(verbatim: style.title))
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+/// 配色选项：背景色块、强调色与名称。
+private struct PaletteOption: View {
+    let palette: StatsSharePalette
     let selected: Bool
     let action: () -> Void
     @Environment(\.palette) private var t
 
     var body: some View {
         Button(action: action) {
-            VStack(alignment: .leading, spacing: 0) {
-                ZStack(alignment: .bottomLeading) {
-                    StatsShareBackground(style: style, inset: 4)
-                    HStack(alignment: .firstTextBaseline, spacing: 3) {
-                        Text(verbatim: "42").font(style.theme.font(20, .bold)).foregroundStyle(style.theme.accent)
-                        Text(verbatim: "82%").font(style.theme.font(10, .semibold)).foregroundStyle(style.theme.text)
+            VStack(spacing: 4) {
+                ZStack(alignment: .bottomTrailing) {
+                    StatsShareBackground(palette: palette)
+                    HStack(spacing: 3) {
+                        ForEach(0..<3, id: \.self) { index in
+                            Circle().fill(palette.theme.chart[index]).frame(width: 8, height: 8)
+                                .overlay(Circle().strokeBorder(palette.theme.text.opacity(0.15), lineWidth: 0.5))
+                        }
                     }
-                    .padding(9)
+                    .padding(6)
                 }
-                .frame(height: 54)
-                .clipped()
-                Text(verbatim: style.title).font(.callout.weight(selected ? .semibold : .regular))
-                    .padding(.horizontal, 9).padding(.vertical, 6)
+                .frame(height: 38)
+                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .strokeBorder(selected ? t.primary : t.onSurface.opacity(0.15), lineWidth: selected ? 2 : 1))
+                Text(verbatim: palette.title).font(.caption.weight(selected ? .semibold : .regular)).lineLimit(1).minimumScaleFactor(0.8)
             }
-            .background(t.onSurface.opacity(0.04))
-            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(selected ? t.primary : t.onSurface.opacity(0.12), lineWidth: selected ? 2 : 1))
-            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(Text(verbatim: palette.title))
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }

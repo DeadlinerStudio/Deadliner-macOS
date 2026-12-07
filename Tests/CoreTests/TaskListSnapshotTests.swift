@@ -258,13 +258,11 @@ final class TaskListSnapshotTests: XCTestCase {
         }
     }
 
-    private static func firstScrollView(in view: NSView) -> NSScrollView? {
-        if let scrollView = view as? NSScrollView { return scrollView }
-        for subview in view.subviews { if let found = firstScrollView(in: subview) { return found } }
-        return nil
+    /// 视图里所有的滚动视图（按子视图顺序）。
+    private static func scrollViews(in view: NSView) -> [NSScrollView] {
+        (view as? NSScrollView).map { [$0] } ?? view.subviews.flatMap { scrollViews(in: $0) }
     }
 
-    /// 「今天」页：宽窗口左右两栏、窄窗口上下排列（占位数据）。
     /// 任务统计的分享窗口（占位数据）。
     func testRenderStatsShareSheet() throws {
         let calendar = OverviewPeriod.calendar
@@ -277,13 +275,25 @@ final class TaskListSnapshotTests: XCTestCase {
                                         distribution: OverviewStore.History(completed: 39, pending: 9, abandoned: 2, overdue: 3),
                                         periods: [], timing: [:], focus: nil,
                                         now: calendar.date(from: DateComponents(year: 2026, month: 12, day: 7, hour: 12))!)
+        // 截图前清掉测试宿主里上次留下的选择，用默认排版与内容。
+        for key in [StatsShareSettings.layoutKey, StatsShareSettings.styleKey, StatsShareSettings.paletteKey, StatsShareSettings.sectionsKey,
+                    StatsShareSettings.itemsKey(.summary, allTime: false)] {
+            UserDefaults.standard.removeObject(forKey: key)
+        }
         for (name, tokens, scheme) in [("stats-share-sheet-light", DeadlinerPalette.light, ColorScheme.light),
                                        ("stats-share-sheet-dark", DeadlinerPalette.dark, ColorScheme.dark)] {
             try capture(StatsShareSheet(data: data).background(tokens.groupBg).environment(\.palette, tokens).environment(\.colorScheme, scheme),
-                        size: NSSize(width: 860, height: 720), scheme: scheme, name: name, titled: true)
+                        size: NSSize(width: 940, height: 760), scheme: scheme, name: name, titled: true)
         }
+        // 长图排版，右栏滚到「内容」的勾选项。
+        UserDefaults.standard.set(StatsShareLayout.report.rawValue, forKey: StatsShareSettings.layoutKey)
+        defer { UserDefaults.standard.removeObject(forKey: StatsShareSettings.layoutKey) }
+        try capture(StatsShareSheet(data: data).background(DeadlinerPalette.light.groupBg).environment(\.palette, DeadlinerPalette.light),
+                    size: NSSize(width: 940, height: 760), scheme: .light, name: "stats-share-sheet-content", titled: true,
+                    scrollBy: 640, scrollIndex: 1)
     }
 
+    /// 「今天」页：宽窗口左右两栏、窄窗口上下排列（占位数据）。
     func testRenderTodayPage() throws {
         func habit(_ id: String, _ name: String, done: Int, target: Int, quantity: Bool = false,
                    window: HabitItem.GoalWindow = .scheduledDay) -> HabitItem {
@@ -541,7 +551,7 @@ final class TaskListSnapshotTests: XCTestCase {
     }
 
     private func capture<V: View>(_ view: V, size: NSSize, scheme: ColorScheme, name: String, titled: Bool = false,
-                                  scrollBy: CGFloat? = nil) throws {
+                                  scrollBy: CGFloat? = nil, scrollIndex: Int = 0) throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("deadliner-snapshots", isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let hosting = NSHostingView(rootView: view)
@@ -559,7 +569,7 @@ final class TaskListSnapshotTests: XCTestCase {
         hosting.layoutSubtreeIfNeeded()
         RunLoop.main.run(until: Date().addingTimeInterval(titled ? 1.2 : 0.5))
         hosting.layoutSubtreeIfNeeded()
-        if let scrollBy, let scrollView = Self.firstScrollView(in: hosting) {
+        if let scrollBy, let scrollView = Self.scrollViews(in: hosting).dropFirst(scrollIndex).first {
             let clip = scrollView.contentView
             clip.scroll(to: NSPoint(x: 0, y: clip.bounds.origin.y + scrollBy))
             scrollView.reflectScrolledClipView(clip)

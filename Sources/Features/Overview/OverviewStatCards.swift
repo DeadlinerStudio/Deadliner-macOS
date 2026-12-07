@@ -212,9 +212,10 @@ struct OverviewFocusInvestmentCard: View {
                     OverviewBigNumber(title: String(localized: "有专注的天数"), value: "\(focus.activeDays)", tint: c.focus)
                     OverviewBigNumber(title: String(localized: "日均专注"), value: FocusTexts.compact(FocusTexts.dailyAverage(focus.daily)), tint: c.focus)
                 }
-                let peak = max(1, focus.categories.first?.seconds ?? 1)
+                let categories = focus.shownCategories
+                let peak = max(1, categories.map(\.seconds).max() ?? 1)
                 VStack(spacing: 10) {
-                    ForEach(Array(focus.categories.prefix(6).enumerated()), id: \.offset) { _, item in
+                    ForEach(Array(categories.enumerated()), id: \.offset) { _, item in
                         HStack(spacing: 12) {
                             Text(verbatim: item.title).font(.callout).lineLimit(1).frame(width: 90, alignment: .leading)
                             GeometryReader { proxy in
