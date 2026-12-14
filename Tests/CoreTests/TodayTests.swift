@@ -48,6 +48,8 @@ final class TodayTests: XCTestCase {
         // 没有截止时间的排在最后。
         XCTAssertEqual(groups[2].tasks.map(\.id), ["tomorrow", "no-due"])
         XCTAssertEqual(groups[3].tasks.map(\.id), ["next-week"])
+        // 「进行中的任务」只数已经开始的：今天晚些时候才开始的和下周才开始的都不算。
+        XCTAssertEqual(TodayPlan.ongoing(tasks, now: now).map(\.id), ["overdue", "tonight", "tomorrow", "no-due"])
     }
 
     func testStarredTasksComeFirstAndEmptyGroupsAreHidden() {

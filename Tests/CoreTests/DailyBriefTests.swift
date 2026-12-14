@@ -62,6 +62,6 @@ final class DailyBriefTests: XCTestCase {
         let list = [task("later", start: nil, due: at(15, 23)), task("notYet", start: at(12, 9), due: at(13, 9)),
                     task("done", start: nil, due: at(11, 20), state: .completed), task("overdue", start: nil, due: at(10, 9)),
                     task("noDue", start: nil, due: nil)]
-        XCTAssertEqual(DailyBriefView.ongoing(list, now: now).map(\.id), ["overdue", "later", "noDue"])
+        XCTAssertEqual(TodayPlan.ongoing(list, now: now).map(\.id), ["overdue", "later", "noDue"])
     }
 }

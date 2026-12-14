@@ -59,6 +59,13 @@ enum TodayPlan {
         }
     }
 
+    /// 正在进行：未完成、未放弃且已经开始的任务（没有开始时间也算），逾期的排前面，再按截止时间。
+    /// 开始时间还没到的不算，与任务卡片的「未开始」状态一致；「今天」页的「进行中的任务」和每日概览都按这个数。
+    static func ongoing(_ tasks: [TaskItem], now: Date) -> [TaskItem] {
+        tasks.filter { $0.state == .active && ($0.startAt.map { $0 <= now } ?? true) }
+            .sorted { ($0.dueAt ?? .distantFuture) < ($1.dueAt ?? .distantFuture) }
+    }
+
     private static func order(_ a: TaskItem, _ b: TaskItem) -> Bool {
         if a.isStarred != b.isStarred { return a.isStarred }
         let da = a.dueAt ?? .distantFuture, db = b.dueAt ?? .distantFuture
@@ -358,9 +365,10 @@ struct TodayContent: View {
     // MARK: - 概要
 
     /// 简洁样式四格；标准、完整样式再加「今天完成」与「今天专注」，放不下一行时分两行。
+    /// 「进行中的任务」只数已经开始的，不含「尚未开始」。
     private func summary(_ groups: [TodayPlan.TaskGroup], width: CGFloat) -> some View {
         func count(_ group: TodayPlan.Group) -> Int { groups.first { $0.group == group }?.tasks.count ?? 0 }
-        let active = groups.filter { $0.group != .completedToday }.map(\.tasks.count).reduce(0, +)
+        let active = TodayPlan.ongoing(tasks, now: now).count
         var tiles = [
             TodayStat(title: String(localized: "已逾期"), value: "\(count(.overdue))",
                       tint: count(.overdue) > 0 ? t.error : t.onSurfaceVariant),

@@ -92,7 +92,7 @@ struct DailyBriefView: View {
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 60)) { context in
-            let tasks = Self.ongoing(model.taskList.tasks, now: context.date)
+            let tasks = TodayPlan.ongoing(model.taskList.tasks, now: context.date)
             let habits = model.habitList.dailyHabits + model.habitList.periodGoals
             VStack(alignment: .leading, spacing: 14) {
                 HStack {
@@ -146,12 +146,6 @@ struct DailyBriefView: View {
             .background(WindowLevelSetter(floating: true))
             .onAppear { model.prepareMenuBarPanel() }
         }
-    }
-
-    /// 正在进行：进行中的任务里已经开始的（没有开始时间也算），逾期的排前面，再按截止时间。
-    static func ongoing(_ tasks: [TaskItem], now: Date) -> [TaskItem] {
-        tasks.filter { $0.state == .active && ($0.startAt.map { $0 <= now } ?? true) }
-            .sorted { ($0.dueAt ?? .distantFuture) < ($1.dueAt ?? .distantFuture) }
     }
 
     private func group<Content: View>(_ title: String, count: Int, empty: String, @ViewBuilder content: () -> Content) -> some View {
