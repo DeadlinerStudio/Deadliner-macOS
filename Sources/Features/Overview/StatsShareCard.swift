@@ -269,11 +269,11 @@ struct StatsShareCard: View {
         }
         let label: Font = style == .editorial ? font(12).italic() : font(style == .cards ? 13 : 12, style == .cards ? .medium : .regular)
         return HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Text(verbatim: "\(data.completed)").font(number).foregroundStyle(style == .receipt ? th.text : th.accent)
-            Text("完成的任务").font(label).foregroundStyle(th.secondary).lineLimit(1).minimumScaleFactor(0.7)
+            Text(verbatim: "\(data.completed)").font(number).foregroundStyle(style == .receipt ? th.text : th.accent).lineLimit(1).fixedSize()
+            Text("完成的任务").font(label).foregroundStyle(th.secondary).lineLimit(1).minimumScaleFactor(0.55)
             Spacer(minLength: 8)
             Text(verbatim: rateText).font(font(20, style == .minimal ? .light : .bold))
-            Text("完成率").font(label).foregroundStyle(th.secondary).lineLimit(1).minimumScaleFactor(0.7)
+            Text("完成率").font(label).foregroundStyle(th.secondary).lineLimit(1).minimumScaleFactor(0.55)
         }
     }
 
@@ -348,7 +348,8 @@ struct StatsShareCard: View {
         case .busiestPeriod: return Metric(item: item, value: data.mostActivePeriod?.title ?? "—")
         case .bestMonth:
             return Metric(item: item, value: data.bestMonth.map { items($0.completed) } ?? "—",
-                          note: data.bestMonth.map { OverviewDates.label($0.monthStart, String(localized: "yyyy年M月")) })
+                          // 位置窄，英文月份用缩写（Sep 2026）。
+                          note: data.bestMonth.map { OverviewDates.label($0.monthStart, AppLanguage.isEnglish ? "MMM yyyy" : "yyyy年M月") })
         case .monthlyAverage: return Metric(item: item, value: average(data.monthlyAverage))
         case .ahead: return Metric(item: item, value: "\(data.timing[.ahead] ?? 0)")
         case .early: return Metric(item: item, value: "\(data.timing[.early] ?? 0)")
@@ -582,7 +583,7 @@ struct StatsShareCard: View {
         slices.enumerated().map { index, slice in slice.isOther ? th.secondary.opacity(0.45) : th.chart[index % th.chart.count] }
     }
 
-    /// 专注分类：环形图（杂志为饼图）与图例。6 类以内图例在右边；更多时环形图在上、图例分两栏。
+    /// 专注分类：环形图（杂志为饼图）与图例。6 类以内图例在右边；更多时环形图在上、图例分两栏；票据的等宽字体放不下两栏，用一栏。
     private var focusSection: some View {
         let slices = data.focusSlices
         let colors = sliceColors(slices)
@@ -593,9 +594,9 @@ struct StatsShareCard: View {
             if many {
                 VStack(spacing: 16) {
                     donut(slices, colors: colors, total: total, size: 150).frame(maxWidth: .infinity)
-                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)], alignment: .leading, spacing: 7) {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14), count: style == .receipt ? 1 : 2), alignment: .leading, spacing: 7) {
                         ForEach(Array(slices.enumerated()), id: \.element.id) { index, slice in
-                            legendRow(slice, color: colors[index], total: total, compact: true)
+                            legendRow(slice, color: colors[index], total: total, compact: style != .receipt)
                         }
                     }
                 }
@@ -633,7 +634,7 @@ struct StatsShareCard: View {
         let percent = share > 0 && share < 0.5 ? "<1%" : "\(Int(share.rounded()))%"
         return HStack(spacing: compact ? 5 : 6) {
             swatch(color)
-            Text(verbatim: slice.title).lineLimit(1).minimumScaleFactor(0.8)
+            Text(verbatim: slice.title).lineLimit(1).minimumScaleFactor(compact ? 0.6 : 0.8)
             Spacer(minLength: 4)
             Text(verbatim: FocusTexts.compact(slice.seconds)).fontWeight(.semibold).fixedSize()
             Text(verbatim: percent).foregroundStyle(th.secondary).frame(width: compact ? 28 : 32, alignment: .trailing)

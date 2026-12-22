@@ -270,12 +270,17 @@ struct OverviewWorkbench: View {
         .sheet(item: $sharing) { StatsShareSheet(data: $0) }
         if scope == .selectedMonth { monthControls }
         if scope == .custom {
-            HStack {
-                Text("开始").foregroundStyle(.secondary)
-                DeadlinerDatePicker(selection: $draftStart, components: .date, in: .through(Date()))
-                Text("结束（含）").foregroundStyle(.secondary)
-                DeadlinerDatePicker(selection: $draftEnd, components: .date, in: .through(Date()))
-                Button("应用范围", action: loadRange).buttonStyle(.borderedProminent)
+            // 往年的日期带年份，窄窗口一行放不下时换行，日期不截断。
+            FlowLayout(spacing: 8) {
+                HStack {
+                    Text("开始").foregroundStyle(.secondary)
+                    DeadlinerDatePicker(selection: $draftStart, components: .date, in: .through(Date()))
+                }
+                HStack {
+                    Text("结束（含）").foregroundStyle(.secondary)
+                    DeadlinerDatePicker(selection: $draftEnd, components: .date, in: .through(Date()))
+                }
+                Button("应用范围", action: loadRange).buttonStyle(.borderedProminent).frame(minHeight: 26)
             }
         }
         if let rangeError { OverviewError(message: rangeError, retry: loadRange) }

@@ -26,6 +26,16 @@ struct OverviewHeatmapCard: View {
         return OverviewDates.label(first.date, String(localized: "M月"))
     }
 
+    private static let labelWidth: CGFloat = 18
+
+    /// 方格与间距：随卡片宽度铺满整行（8～22pt，间距 3）。窄窗口里放不下一整年时间距改为 2、方格再缩小，
+    /// 最后几周不会画到卡片外面。
+    static func cellSize(width: CGFloat, weeks: Int) -> (cell: CGFloat, gap: CGFloat) {
+        let count = CGFloat(max(1, weeks))
+        func cell(_ gap: CGFloat) -> CGFloat { (width - labelWidth) / count - gap }
+        return cell(3) >= 8 ? (min(22, cell(3)), 3) : (max(4, cell(2)), 2)
+    }
+
     var body: some View {
         OverviewCard(title: title, subtitle: days.isEmpty ? nil : String(localized: "\(days.count) 天内")) {
             if days.isEmpty {
@@ -33,14 +43,11 @@ struct OverviewHeatmapCard: View {
             } else {
                 let weeks = Self.weeks(days)
                 let peak = max(1, days.map(\.completed).max() ?? 1)
-                // 方格大小随卡片宽度变化，铺满整行（8～22pt）。
-                let gap: CGFloat = 3
-                let labelWidth: CGFloat = 18
-                let cell = min(22, max(8, (width - labelWidth - gap * CGFloat(weeks.count)) / CGFloat(max(1, weeks.count))))
+                let (cell, gap) = Self.cellSize(width: width, weeks: weeks.count)
                 ScrollView(.horizontal) {
                 VStack(alignment: .leading, spacing: gap) {
                     HStack(spacing: gap) {
-                        Color.clear.frame(width: labelWidth, height: 12)
+                        Color.clear.frame(width: Self.labelWidth, height: 12)
                         ForEach(weeks.indices, id: \.self) { w in
                             Text(Self.monthLabel(weeks, w))
                                 .font(.system(size: 9))
@@ -54,7 +61,7 @@ struct OverviewHeatmapCard: View {
                             Text(d % 2 == 0 ? AppLanguage.weekdays()[d] : "")
                                 .font(.system(size: 9))
                                 .foregroundStyle(t.onSurfaceVariant)
-                                .frame(width: labelWidth, height: cell, alignment: .leading)
+                                .frame(width: Self.labelWidth, height: cell, alignment: .leading)
                             ForEach(weeks.indices, id: \.self) { w in
                                 let day = weeks[w][d]
                                 let isHovered = day != nil && day?.date == hovered

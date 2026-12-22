@@ -197,8 +197,10 @@ struct MenuBarPanelContent: View {
             .padding(.bottom, 8)
         case .list:
             HStack(spacing: 8) {
-                ForEach(stats) { stat in statTile(stat.title, summary.value(for: stat), tint(stat)) }
+                ForEach(stats) { stat in statTile(stat.title, summary.value(for: stat), tint(stat)).frame(maxHeight: .infinity) }
             }
+            // 英文标题有的占两行：四格取最高的一格，数字都靠下对齐。
+            .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -212,8 +214,13 @@ struct MenuBarPanelContent: View {
     }
 
     private func statTile(_ title: String, _ value: String, _ tint: Color) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(title).font(.caption2.weight(.medium)).foregroundStyle(tint)
+        VStack(alignment: .leading, spacing: 0) {
+            // 列表样式的格子窄，标题可以折行；仪表盘样式放得下一行，略长的缩小字号。
+            Group {
+                if style == .dashboard { Text(title).modifier(ShrinkToLine(scale: 0.8)) } else { Text(title) }
+            }
+            .font(.caption2.weight(.medium)).foregroundStyle(tint)
+            Spacer(minLength: 2)
             Text(value).font(.title3.weight(.bold).monospacedDigit())
         }
         .frame(maxWidth: .infinity, alignment: .leading)

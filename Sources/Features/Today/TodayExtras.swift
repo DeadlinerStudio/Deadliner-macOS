@@ -242,7 +242,8 @@ struct TodayAgendaView: View {
     var onOpenTask: ((TaskItem) -> Void)?
     @Environment(\.palette) private var t
 
-    private static let timeWidth: CGFloat = 40
+    /// 英文的「Multi-day」比中文「跨天」和 24 小时制的时间宽。
+    static let timeWidth: CGFloat = AppLanguage.isEnglish ? 48 : 40
     private static let markerSize: CGFloat = 8
 
     var body: some View {
@@ -319,6 +320,7 @@ struct TodayAgendaView: View {
             Text(timeLabel(entry))
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(t.onSurfaceVariant)
+                .lineLimit(1)
                 .frame(width: Self.timeWidth, alignment: .trailing)
                 .padding(.top, 2)
             marker(entry, phase: phase)

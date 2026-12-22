@@ -85,17 +85,24 @@ struct Sidebar: View {
                 ProfileAvatar(store: profile, size: 34)
                     .overlay(Circle().strokeBorder(t.primary.opacity(0.35), lineWidth: 1.5).padding(-2.5))
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(profile.displayName).font(.callout.weight(.semibold)).lineLimit(1)
-                    Text("\(Self.greeting(Date())) · \(Date().formatted(.dateTime.month().day().weekday()))")
-                        .font(.caption)
-                        .foregroundStyle(t.onSurfaceVariant)
-                        .lineLimit(1)
-                }
-                Spacer(minLength: 0)
-                Image(systemName: "pencil")
-                    .font(.caption.weight(.semibold))
+                    // 铅笔只占昵称这一行，下面的日期可以用满整行。
+                    HStack(spacing: 4) {
+                        Text(profile.displayName).font(.callout.weight(.semibold)).lineLimit(1)
+                        Spacer(minLength: 0)
+                        Image(systemName: "pencil")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(t.onSurfaceVariant)
+                            .opacity(hoveringProfile ? 1 : 0)
+                    }
+                    let lines = Self.profileLines(Date())
+                    ViewThatFits(in: .horizontal) {
+                        ForEach(lines, id: \.self) { Text(verbatim: $0).lineLimit(1) }
+                    }
+                    .font(.caption)
                     .foregroundStyle(t.onSurfaceVariant)
-                    .opacity(hoveringProfile ? 1 : 0)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(Text(verbatim: lines[0]))
+                }
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
@@ -125,6 +132,15 @@ struct Sidebar: View {
         }
     }
 
+    /// 昵称下面一行的写法，从长到短；侧栏放得下哪一种就用哪一种，日期不会被截断。
+    static func profileLines(_ date: Date, calendar: Calendar = .current) -> [String] {
+        let greeting = greeting(date, calendar: calendar)
+        let full = date.formatted(.dateTime.month().day().weekday())
+        let day = date.formatted(.dateTime.month().day())
+        let greetings = greeting == String(localized: "夜深了，早点休息") ? [greeting, String(localized: "夜深了")] : [greeting]
+        return greetings.flatMap { ["\($0) · \(full)", "\($0) · \(day)"] } + [full]
+    }
+
     private func syncFooter(_ status: SyncController.Status) -> some View {
         let (icon, text, tint): (String, String, Color) = switch status {
         case .disabled: ("icloud.slash", String(localized: "未启用同步"), t.onSurfaceVariant)
@@ -142,6 +158,7 @@ struct Sidebar: View {
                     .font(.callout)
                     .foregroundStyle(tint)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.85)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.leading, 12)
                     .padding(.vertical, 8)

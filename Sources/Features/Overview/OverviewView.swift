@@ -159,9 +159,10 @@ struct OverviewBigNumber: View {
 
     var body: some View {
         VStack(spacing: 4) {
-            Text(title).font(.caption).foregroundStyle(t.onSurfaceVariant)
-            Text(value).font(.system(size: 28, weight: .bold, design: .rounded)).foregroundStyle(tint)
-                .contentTransition(.numericText())
+            Text(title).foregroundStyle(t.onSurfaceVariant)
+                .modifier(ShrinkToLine(scale: 0.8, alignment: .center)).font(.caption)
+            Text(value).foregroundStyle(tint).contentTransition(.numericText())
+                .modifier(ShrinkToLine(scale: 0.6, alignment: .center)).font(.system(size: 28, weight: .bold, design: .rounded))
         }
         .frame(maxWidth: .infinity)
     }

@@ -167,7 +167,8 @@ struct LifiMessageRow: View {
                 if let resolved {
                     Text(resolved).font(.caption).foregroundStyle(.secondary)
                 } else if let store {
-                    HStack {
+                    // 英文四个按钮在默认窗口里一行放不下，换行显示（与「今天」页相同）。
+                    FlowLayout(spacing: 8) {
                         Button("允许一次") { store.resolve(id, .once) }.buttonStyle(.borderedProminent)
                         if store.isReadApproval(id) {
                             Button("记住本会话") { store.resolve(id, .session) }

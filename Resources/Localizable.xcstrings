@@ -264,7 +264,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "No to-dos due %@"
+            "value": "No to-dos due · %@"
           }
         }
       }
@@ -725,7 +725,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Within 3 days"
+            "value": "3 days"
           }
         }
       }
@@ -1967,7 +1967,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Hand in the lab report"
+            "value": "Lab report"
           }
         }
       }
@@ -2037,7 +2037,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "No review needed today"
+            "value": "No review today"
           }
         }
       }
@@ -2047,7 +2047,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "No check-in needed today"
+            "value": "Not due today"
           }
         }
       }
@@ -2353,7 +2353,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Completed today"
+            "value": "Done today"
           }
         }
       }
@@ -5152,7 +5152,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Completion activity and current status"
+            "value": "Completions and status"
           }
         }
       }
@@ -6144,7 +6144,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Average time to complete"
+            "value": "Avg. time to finish"
           }
         }
       }
@@ -6235,7 +6235,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Scope"
+            "value": "Apply"
           }
         }
       }
@@ -6766,7 +6766,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Results of the selected month"
+            "value": "Selected month results"
           }
         }
       }
@@ -8987,7 +8987,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "This round is complete"
+            "value": "Round complete"
           }
         }
       }
@@ -9409,7 +9409,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Backing up the cloud…"
+            "value": "Backing up…"
           }
         }
       }
@@ -11846,7 +11846,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "vs. the previous period of equal length"
+            "value": "vs. prior period"
           }
         }
       }
@@ -11938,7 +11938,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "vs. the previous month"
+            "value": "vs. prior month"
           }
         }
       }
@@ -12446,7 +12446,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tasks in progress"
+            "value": "In progress"
           }
         }
       }
@@ -12906,7 +12906,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Preview next week's lessons"
+            "value": "Preview lessons"
           }
         }
       }
@@ -15900,6 +15900,116 @@
           "stringUnit": {
             "state": "new",
             "value": "关闭"
+          }
+        }
+      }
+    },
+    "夜深了": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "It's late"
+          }
+        }
+      }
+    },
+    "逾期 %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ late"
+          }
+        }
+      }
+    },
+    "明天开始": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Starts tomorrow"
+          }
+        }
+      }
+    },
+    "明天复习": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Review tomorrow"
+          }
+        }
+      }
+    },
+    "下次是明天": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Next is tomorrow"
+          }
+        }
+      }
+    },
+    "下次在 %lld 天后": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Next in %lld days"
+          }
+        }
+      }
+    },
+    "没有打卡日了": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No days left"
+          }
+        }
+      }
+    },
+    "每周 %lld 天": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld days/week"
+          }
+        }
+      }
+    },
+    "提前 %lld 天": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lldd early"
+          }
+        }
+      }
+    },
+    "日期已过": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Date has passed"
+          }
+        }
+      }
+    },
+    "没有复习了": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No reviews left"
           }
         }
       }

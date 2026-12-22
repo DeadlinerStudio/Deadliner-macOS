@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 import Shared
 @testable import DeadlinerTestHost
@@ -152,6 +153,24 @@ final class LifiConversationTests: XCTestCase {
         XCTAssertTrue(store.isRunning)
         XCTAssertEqual(current.sent, ["QA"])
         XCTAssertEqual(store.messages.count, 1)
+    }
+
+    /// 授权按钮在最小的 Lifi 窗口（420 宽，内容 388）里换行显示，不截断、不撑宽。
+    func testReadApprovalButtonsWrapInANarrowWindow() async throws {
+        let client = try await start()
+        await client.ask("read", ToolCall.ReadTasks(timeRangeDays: 1, status: "OPEN", keywords: [], limit: 20, sort: nil, agent: nil, reason: nil, executionMode: nil))
+        XCTAssertTrue(store.isReadApproval(try approvalToken()))
+        // 只留按钮这一行：标题一个字、没有说明，高度变化只来自按钮换行。
+        let message = LifiAssistantStore.Message(kind: .approval(id: try approvalToken(), title: "示", detail: "", resolved: nil))
+        func height(_ width: CGFloat) -> CGFloat {
+            NSHostingView(rootView: LifiMessageRow(message: message, store: store).frame(width: width)).fittingSize.height
+        }
+        // 四个按钮在 388 宽里英文要两行，中文一行就够。
+        if AppLanguage.isEnglish {
+            XCTAssertGreaterThan(height(388), height(900) + 10)
+        } else {
+            XCTAssertEqual(height(388), height(900), accuracy: 0.5)
+        }
     }
 
     func testReusedToolIDCannotBeApprovedByAnOlderCard() async throws {

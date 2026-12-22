@@ -451,32 +451,7 @@ struct HabitCard: View {
                 .accessibilityValue(Text(verbatim: habit.name))
                 .help(reason ?? HabitTexts.actionHelp(habit))
 
-            VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: 6) {
-                    Text(habit.name)
-                        .font(.system(size: 17, weight: .bold))
-                        .foregroundStyle(t.onSurface)
-                        .lineLimit(1)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    Text(reason == nil ? HabitTexts.side(habit) : HabitTexts.schedule(habit))
-                        .font(.system(size: 12))
-                        .foregroundStyle(t.onSurface.opacity(0.85))
-                        .lineLimit(1)
-                        .fixedSize()
-                        // 右上角留给多选的圆圈。
-                        .padding(.trailing, selected == nil ? 0 : 20)
-                }
-                Spacer(minLength: 0)
-                HStack(spacing: 6) {
-                    if let category { CategoryChip(category: category) }
-                    CountPill(text: HabitTexts.progress(habit))
-                    Text([reason, habit.note.isEmpty ? nil : habit.note].compactMap { $0 }.joined(separator: " · "))
-                        .font(.system(size: 12))
-                        .foregroundStyle(reason == nil ? t.onSurfaceVariant : t.onSurface)
-                        .lineLimit(1)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-            }
+            texts
         }
         .padding(.horizontal, MiuixCard.padX)
         .padding(.vertical, MiuixCard.padY)
@@ -517,6 +492,130 @@ struct HabitCard: View {
         .onHover { hovering = $0 }
     }
 
+    /// 两行文字。窄卡片先保证名称：周期写短，再放不下就不显示（提示里有完整的）。
+    @ViewBuilder
+    private var texts: some View {
+        if reason != nil || habit.isDue {
+            let schedule = HabitTexts.schedule(habit)
+            rows(ViewThatFits(in: .horizontal) {
+                titleRow(schedule)
+                titleRow(HabitTexts.shortSchedule(habit))
+                titleRow(nil)
+            }.help(schedule), reason: reason, short: reason.map { HabitTexts.shortReason(habit) ?? $0 })
+        } else {
+            // 没有传原因时，右上角是「今天不用打卡」的唯一说明：名称旁边放不下就移到第二行。
+            let side = HabitTexts.side(habit)
+            ViewThatFits(in: .horizontal) {
+                rows(titleRow(side), reason: nil, short: nil)
+                rows(titleRow(nil), reason: side.isEmpty ? nil : side, short: side.isEmpty ? nil : side)
+            }
+        }
+    }
+
+    private func rows(_ title: some View, reason: String?, short: String?) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            title
+            Spacer(minLength: 0)
+            // 选哪种写法只看第一行。
+            details(reason: reason, short: short).modifier(IdealWidth(0))
+        }
+    }
+
+    /// 第一行：名称与周期。
+    private func titleRow(_ side: String?) -> some View {
+        HStack(spacing: 6) {
+            Text(habit.name)
+                .font(.system(size: 17, weight: .bold))
+                .foregroundStyle(t.onSurface)
+                .lineLimit(1)
+                .modifier(IdealWidth(90))
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if let side {
+                Text(side)
+                    .font(.system(size: 12))
+                    .foregroundStyle(t.onSurface.opacity(0.85))
+                    .lineLimit(1)
+                    .fixedSize()
+            }
+        }
+        // 右上角留给多选的圆圈。
+        .padding(.trailing, selected == nil ? 0 : 20)
+    }
+
+    private enum ChipStyle { case full, icon, none }
+
+    /// 第二行：分类、进度、原因与备注。放不下时依次去掉备注、分类名称、分类图标，再省掉进度里的「本周」等范围；
+    /// 最后不用打卡的只写原因，要打卡的只写进度（数字不截断，实在放不下写百分比）。完整内容在提示里。
+    private func details(reason: String?, short: String?) -> some View {
+        let full = HabitTexts.progress(habit), brief = HabitTexts.progress(habit, short: true)
+        let all = [category?.name, full, reason, habit.note.isEmpty ? nil : habit.note].compactMap { $0 }.joined(separator: " · ")
+        return ViewThatFits(in: .horizontal) {
+            detailRow(full, reason: reason, note: habit.note)
+            if reason == nil, !habit.note.isEmpty { detailRow(full, reason: nil, note: habit.note, chip: .icon) }
+            if reason != nil, !habit.note.isEmpty { detailRow(full, reason: reason) }
+            detailRow(full, reason: short)
+            detailRow(full, reason: short, chip: .icon)
+            detailRow(full, reason: short, chip: .none)
+            detailRow(brief, reason: short, chip: .icon)
+            detailRow(brief, reason: short, chip: .none)
+            if let short {
+                reasonOnly(short, size: 12, all: all)
+                reasonOnly(short, size: 10.5, all: all)
+                reasonOnly(short, size: 9, lines: 2, all: all)
+            } else {
+                pill(brief, size: 8.6)
+                pill("\(habit.doneCount)/\(habit.targetCount)", size: 8.6)
+                pill(HabitTexts.percent(habit))
+            }
+        }
+        .help(all)
+    }
+
+    /// 分类名称至少留出一两个字、备注至少留出几个字，再窄就换下一种写法。
+    private func detailRow(_ progress: String, reason: String?, note: String = "", chip: ChipStyle = .full) -> some View {
+        HStack(spacing: 6) {
+            if let category, chip != .none {
+                CategoryChip(category: category, iconOnly: chip == .icon)
+                    .modifier(IdealWidth(64, firm: true))
+                    // 有备注时与备注平分空间，否则名称先占。
+                    .layoutPriority(reason == nil && !note.isEmpty ? 0 : 1)
+            }
+            pill(progress)
+            reasonText(reason, note: note)
+        }
+    }
+
+    /// 只写原因：先缩小字号，最窄时折成两行，天数不能被截断。
+    private func reasonOnly(_ text: String, size: CGFloat, lines: Int = 1, all: String) -> some View {
+        Text(text)
+            .font(.system(size: size))
+            .foregroundStyle(t.onSurface)
+            .lineLimit(lines)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(minHeight: 20)
+            .accessibilityLabel(Text(verbatim: all))
+    }
+
+    private func pill(_ text: String, size: CGFloat = 11.5) -> some View {
+        CountPill(text: text, size: size).accessibilityLabel(Text(verbatim: HabitTexts.progress(habit)))
+    }
+
+    /// 原因总是完整显示，后面的备注放不下时截断：先按「完整的原因 + 一小段备注」占好宽度，没有原因时备注至少占 40。
+    private func reasonText(_ reason: String?, note: String) -> some View {
+        HStack(spacing: 0) {
+            if let reason { Text(reason).fixedSize() }
+            if !note.isEmpty { Text(reason == nil ? note : " · \(note)").modifier(IdealWidth(reason == nil ? 40 : 60)).fixedSize() }
+        }
+            .hidden()
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .overlay(alignment: .leading) {
+                Text([reason, note.isEmpty ? nil : note].compactMap { $0 }.joined(separator: " · "))
+                    .foregroundStyle(reason == nil ? t.onSurfaceVariant : t.onSurface)
+            }
+            .font(.system(size: 12))
+            .lineLimit(1)
+    }
+
     @ViewBuilder
     private var actionIcon: some View {
         let enabled = habit.canApplyPrimaryAction
@@ -524,7 +623,9 @@ struct HabitCard: View {
             Text("+\(habit.actionAmount)")
                 .font(.system(size: 11, weight: .bold))
                 .foregroundStyle(enabled ? Color.white : t.onSurfaceVariant)
-                .frame(width: 30, height: 22)
+                .fixedSize()
+                .padding(.horizontal, 5)
+                .frame(minWidth: 30, minHeight: 22)
                 .background(enabled ? t.primary : t.onSurfaceVariant.opacity(0.2), in: Capsule())
         } else {
             Image(systemName: habit.isCompleted ? "checkmark.circle.fill" : "circle")

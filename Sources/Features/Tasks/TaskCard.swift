@@ -46,40 +46,15 @@ struct TaskCard: View {
         let colors = status.colors(t)
         let progress = TaskStatus.displayedProgress(task, now: now, forward: forwardProgress)
         let remaining = TaskStatus.remainingText(task, now: now, detailed: detailedRemaining)
-        let muted = task.isCompleted || task.isAbandoned
+        let short = TaskStatus.shortRemainingText(task, now: now)
 
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 8) {
-                if task.isStarred {
-                    Image(systemName: "star.fill")
-                        .font(.title3)
-                        .foregroundStyle(status.solid(t))
-                }
-                Text(task.title)
-                    .font(.title3.weight(.bold))
-                    .foregroundStyle(t.onSurface.opacity(muted ? 0.6 : 1))
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                Spacer(minLength: 8)
-                if let category { CategoryChip(category: category) }
-                if !remaining.isEmpty {
-                    Text(remaining)
-                        .font(.caption)
-                        .foregroundStyle(t.onSurface.opacity(0.8))
-                        .lineLimit(1)
-                        .fixedSize()
-                }
-            }
-            .frame(minHeight: 24)
-            HStack(spacing: 6) {
-                if task.subtaskTotal > 0 { CountPill(text: "\(task.subtaskDone)/\(task.subtaskTotal)") }
-                Text(task.note.isEmpty ? "\u{00A0}" : task.note)
-                    .font(.caption)
-                    .foregroundStyle(t.onSurfaceVariant)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
+        // 窄卡片先保证标题：分类只留图标，再把时间写短，再把分类图标、星标依次移到第二行。
+        ViewThatFits(in: .horizontal) {
+            rows(status, remaining, remaining, chip: .full)
+            rows(status, remaining, remaining, chip: .icon)
+            rows(status, short, remaining, chip: .icon)
+            rows(status, short, remaining, chip: .below)
+            rows(status, short, remaining, chip: .below, starBelow: true)
         }
         .padding(.horizontal, MiuixCard.padX)
         .padding(.vertical, MiuixCard.padY)
@@ -131,6 +106,63 @@ struct TaskCard: View {
         .confirmAndroidLink($confirmAndroidShare) { actions?.shareAndroid?() }
     }
 
+    /// 分类标签的写法：图标加名称、只有图标、只有图标并移到第二行。
+    private enum ChipStyle { case full, icon, below }
+
+    private func rows(_ status: IndicatorStatus, _ time: String, _ fullTime: String, chip: ChipStyle, starBelow: Bool = false) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            titleRow(status, time, fullTime, chip: chip, star: !starBelow)
+                .frame(minHeight: 24)
+            HStack(spacing: 6) {
+                if starBelow, task.isStarred { star(status).font(.caption) }
+                // 高度按备注一行算，标题位置与其他卡片一致。
+                if chip == .below, let category { CategoryChip(category: category, iconOnly: true).frame(height: 13) }
+                if task.subtaskTotal > 0 { CountPill(text: "\(task.subtaskDone)/\(task.subtaskTotal)") }
+                Text(task.note.isEmpty ? "\u{00A0}" : task.note)
+                    .font(.caption)
+                    .foregroundStyle(t.onSurfaceVariant)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            // 选哪种写法只看第一行。
+            .modifier(IdealWidth(0))
+        }
+    }
+
+    private func star(_ status: IndicatorStatus) -> some View {
+        Image(systemName: "star.fill").foregroundStyle(status.solid(t))
+    }
+
+    /// 第一行：星标、标题、分类、剩余时间。标题至少留出一两个字，越窄要求越低。
+    private func titleRow(_ status: IndicatorStatus, _ time: String, _ fullTime: String, chip: ChipStyle, star showsStar: Bool) -> some View {
+        HStack(spacing: 8) {
+            if showsStar, task.isStarred { star(status).font(.title3) }
+            Text(task.title)
+                .font(.title3.weight(.bold))
+                .foregroundStyle(t.onSurface.opacity(task.isCompleted || task.isAbandoned ? 0.6 : 1))
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .modifier(IdealWidth(chip == .full ? 90 : chip == .icon ? 60 : 40))
+            Spacer(minLength: 0)
+            if let category, chip != .below {
+                CategoryChip(category: category, iconOnly: chip == .icon).modifier(IdealWidth(48))
+            }
+            if time == fullTime { timeText(time) } else { timeText(time).help(fullTime).accessibilityLabel(Text(verbatim: fullTime)) }
+        }
+    }
+
+    @ViewBuilder
+    private func timeText(_ text: String) -> some View {
+        if !text.isEmpty {
+            Text(text)
+                .font(.caption)
+                .foregroundStyle(t.onSurface.opacity(0.8))
+                .lineLimit(1)
+                .fixedSize()
+        }
+    }
+
     /// 已放弃、已归档的任务不能直接完成或取消完成。
     private var canToggleComplete: Bool { TaskCommands.canApply(.markComplete, to: task.state) }
 
@@ -138,16 +170,11 @@ struct TaskCard: View {
     private func hoverActions(_ actions: Actions) -> some View {
         HStack(spacing: 6) {
             if canToggleComplete {
-                Button(action: actions.toggleComplete) {
-                    Label(task.isCompleted ? "取消完成" : "完成", systemImage: task.isCompleted ? "arrow.uturn.backward" : "checkmark")
-                        .font(.caption.weight(.semibold))
-                        .padding(.horizontal, 10)
-                        .frame(height: 24)
-                        .deadlinerGlass(in: Capsule(), interactive: true)
-                        .contentShape(Capsule())
+                // 窄卡片放不下文字时只显示图标，提示里仍有完整说明。
+                ViewThatFits(in: .horizontal) {
+                    completeButton(actions).labelStyle(.titleAndIcon)
+                    completeButton(actions).labelStyle(.iconOnly)
                 }
-                .buttonStyle(.plain)
-                .help(task.isCompleted ? "取消完成" : "标记完成")
             }
             Menu { menu(actions) } label: {
                 Image(systemName: "ellipsis")
@@ -166,6 +193,20 @@ struct TaskCard: View {
         .padding(.trailing, 12)
         .padding(.bottom, 8)
         .transition(.opacity)
+    }
+
+    private func completeButton(_ actions: Actions) -> some View {
+        Button(action: actions.toggleComplete) {
+            Label(task.isCompleted ? "取消完成" : "完成", systemImage: task.isCompleted ? "arrow.uturn.backward" : "checkmark")
+                .font(.caption.weight(.semibold))
+                .lineLimit(1)
+                .padding(.horizontal, 10)
+                .frame(height: 24)
+                .deadlinerGlass(in: Capsule(), interactive: true)
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .help(task.isCompleted ? "取消完成" : "标记完成")
     }
 
     @ViewBuilder

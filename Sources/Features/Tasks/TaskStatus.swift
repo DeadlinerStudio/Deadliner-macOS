@@ -44,6 +44,15 @@ enum TaskStatus {
         return span(due.timeIntervalSince(now), detailed: detailed)
     }
 
+    /// 窄卡片（三列、窗口接近最小）里的短写法：只写天数或最大的单位。
+    static func shortRemainingText(_ task: TaskItem, now: Date) -> String {
+        if task.isCompleted, CompletionTiming.of(task) == .early, let days = CompletionTiming.daysBeforeDue(task) { return String(localized: "提前 \(days) 天") }
+        if !task.isCompleted, !task.isAbandoned, let due = task.dueAt, now > due, task.startAt.map({ now >= $0 }) ?? true {
+            return String(localized: "逾期 \(span(now.timeIntervalSince(due), detailed: false))")
+        }
+        return remainingText(task, now: now, detailed: false)
+    }
+
     /// 已完成任务右上角：超前完成 / 提前 N 天完成 / 逾期完成 / 已完成。
     static func completedText(_ task: TaskItem) -> String {
         switch CompletionTiming.of(task) {

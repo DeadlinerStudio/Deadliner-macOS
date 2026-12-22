@@ -176,11 +176,16 @@ struct OverviewMetricsCard: View {
         let text = deltaText ?? delta.flatMap { $0 == 0 ? nil : ($0 > 0 ? "+\($0)" : "\($0)") }
         let improving = delta.map { lowerIsBetter ? $0 < 0 : $0 > 0 }
         return VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.caption).foregroundStyle(t.onSurfaceVariant)
-            Text(value).font(.system(size: 22, weight: .bold, design: .rounded)).foregroundStyle(tint)
+            // 每行都只占一行，六格一样高；窄窗口里略长的缩小字号。
+            Text(title).foregroundStyle(t.onSurfaceVariant)
+                .modifier(ShrinkToLine(scale: 0.75)).font(.caption)
+            Text(value).foregroundStyle(tint)
+                .modifier(ShrinkToLine(scale: 0.75)).font(.system(size: 22, weight: .bold, design: .rounded))
             Text(text.map { "\(comparison) \($0)" } ?? "\u{00A0}")
-                .font(.caption2)
                 .foregroundStyle(improving == false ? t.error : t.onSurfaceVariant)
+                // 实在放不下时省掉前面的说法，保留后面的数字。
+                .truncationMode(.head)
+                .modifier(ShrinkToLine(scale: 0.75)).font(.caption2)
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)

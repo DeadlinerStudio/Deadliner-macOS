@@ -602,9 +602,9 @@ private struct TodayStat: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
             Text(title)
-                .font(.callout)
                 .foregroundStyle(t.onSurfaceVariant)
-                .lineLimit(1)
+                .modifier(ShrinkToLine(scale: 0.65))
+                .font(.callout)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 16)

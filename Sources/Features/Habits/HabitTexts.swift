@@ -43,6 +43,25 @@ enum HabitTexts {
         }
     }
 
+    /// `reason` 的短写法，窄卡片用：先写还有几天。
+    static func shortReason(_ habit: HabitItem) -> String? {
+        guard !habit.isDue else { return nil }
+        switch (habit.dueReason, habit.daysUntil) {
+        case ("BEFORE_START", let days?): return days == 1 ? String(localized: "明天开始") : String(localized: "\(days) 天后开始")
+        case ("WEEKDAY_NOT_SELECTED", let days?): return days == 1 ? String(localized: "下次是明天") : String(localized: "下次在 \(days) 天后")
+        case ("WEEKDAY_NOT_SELECTED", nil): return String(localized: "没有打卡日了")
+        case ("ALGORITHM_NOT_DUE", let days?): return days == 1 ? String(localized: "明天复习") : String(localized: "\(days) 天后复习")
+        case ("ALGORITHM_NOT_DUE", nil): return habit.scheduleKind == .once ? String(localized: "日期已过") : String(localized: "没有复习了")
+        default: return reason(habit)
+        }
+    }
+
+    /// 周期的短写法，窄卡片用：选了两天以上就写「每周 N 天」，其他与 `schedule` 相同。
+    static func shortSchedule(_ habit: HabitItem) -> String {
+        guard habit.scheduleKind == .weeklyDays, let mask = habit.weekdaysMask, mask.nonzeroBitCount > 1, ![0b111_1111, 0b001_1111].contains(mask) else { return schedule(habit) }
+        return String(localized: "每周 \(mask.nonzeroBitCount) 天")
+    }
+
     static func schedule(_ habit: HabitItem) -> String { schedule(habit.scheduleKind, mask: habit.weekdaysMask) }
 
     static func schedule(_ kind: HabitItem.ScheduleKind, mask: Int?) -> String {
@@ -59,10 +78,17 @@ enum HabitTexts {
         }
     }
 
-    /// 目标进度，例如「本周 2/3 次」「1500/2000 ml」。
-    static func progress(_ habit: HabitItem) -> String {
+    /// 目标进度的百分比，最窄的卡片用。用整数算：0.58 × 100 的小数结果略小于 58；没到目标时不会写成 100%，有进度时不会写成 0%。
+    static func percent(_ habit: HabitItem) -> String {
+        let percent = min(100, habit.doneCount * 100 / max(1, habit.targetCount))
+        return percent == 0 && habit.doneCount > 0 ? "<1%" : "\(percent)%"
+    }
+
+    /// 目标进度，例如「本周 2/3 次」「1500/2000 ml」。`short` 时不写「本周」等范围。
+    static func progress(_ habit: HabitItem, short: Bool = false) -> String {
         let unit = habit.unit.map { " \($0)" } ?? (habit.actionKind == .checkOff ? String(localized: " 次") : "")
         let prefix: String = switch habit.goalWindow {
+        case _ where short: ""
         case .scheduledDay: ""
         case .week: String(localized: "本周 ")
         case .month: String(localized: "本月 ")
