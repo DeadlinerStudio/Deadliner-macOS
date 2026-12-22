@@ -185,46 +185,77 @@ final class ReminderDeliveryTests: XCTestCase {
                             fireAt: Date(timeIntervalSince1970: hours * 3600))
     }
 
+    // 下面几个小函数都写明类型：连在一个长表达式里时，Xcode 26.6 的编译器会超时。
+
+    /// 从第 start 小时起，每小时一条任务提醒。
+    private func plannedTasks(_ count: Int, from start: Int) -> [PlannedNotification] {
+        (0..<count).map { (index: Int) -> PlannedNotification in
+            planned("TASK_DUE", "t\(index)", hours: Double(start + index))
+        }
+    }
+
+    /// 每个习惯每天一条提醒，共 days 天。
+    private func plannedHabits(_ count: Int, days: Int, name: String = "h") -> [PlannedNotification] {
+        (0..<count).flatMap { (habit: Int) -> [PlannedNotification] in
+            (0..<days).map { (day: Int) -> PlannedNotification in
+                planned("HABIT_DUE", "\(name)\(habit)", hours: Double(day * 24 + habit))
+            }
+        }
+    }
+
+    private func taskOwners(_ count: Int) -> [String] {
+        (0..<count).map { (index: Int) -> String in "t\(index)" }
+    }
+
+    private func owners(_ items: [PlannedNotification], kind: String) -> [String] {
+        items.filter { $0.kind == kind }.map { $0.ownerUid }
+    }
+
     func testFarTasksDoNotTakeTheNextWeeksOfHabits() {
         // 3 个每日习惯，每个任务有临近、到期两条提醒，都在两个月以后。
         for tasks in [20, 30, 40] {
-            let items = (0..<tasks * 2).map { planned("TASK_DUE", "t\($0)", hours: Double(24 * 60 + $0)) }
-                + (0..<3).flatMap { habit in (0..<64).map { planned("HABIT_DUE", "h\(habit)", hours: Double($0 * 24 + habit)) } }
+            let items: [PlannedNotification] = plannedTasks(tasks * 2, from: 24 * 60) + plannedHabits(3, days: 64)
             let chosen = NotificationQuota.select(items.shuffled())
             XCTAssertEqual(chosen.count, NotificationQuota.total)
             for habit in 0..<3 {
-                XCTAssertEqual(chosen.filter { $0.ownerUid == "h\(habit)" }.map(\.fireAt), (0..<10).map { Date(timeIntervalSince1970: Double(($0 * 24 + habit) * 3600)) })
+                let owner = "h\(habit)"
+                let times: [Date] = chosen.filter { $0.ownerUid == owner }.map { $0.fireAt }
+                let expected: [Date] = (0..<10).map { (day: Int) -> Date in
+                    Date(timeIntervalSince1970: Double((day * 24 + habit) * 3600))
+                }
+                XCTAssertEqual(times, expected)
             }
-            XCTAssertEqual(chosen.filter { $0.kind == "TASK_DUE" }.map(\.ownerUid), (0..<30).map { "t\($0)" })
+            XCTAssertEqual(owners(chosen, kind: "TASK_DUE"), taskOwners(30))
         }
     }
 
     func testQuotaKeepsTasksAndOneReminderPerHabit() {
         func select(tasks: Int, habits: Int, days: Int = 64) -> (tasks: [PlannedNotification], habits: [PlannedNotification]) {
             // 任务全部排在习惯后面，按时间截取时会先被挤掉。
-            let items = (0..<tasks).map { planned("TASK_DUE", "t\($0)", hours: 5000 + Double($0)) }
-                + (0..<habits).flatMap { habit in (0..<days).map { planned("HABIT_DUE", "h\(habit)", hours: Double($0 * 24 + habit)) } }
+            let items: [PlannedNotification] = plannedTasks(tasks, from: 5000) + plannedHabits(habits, days: days)
             let chosen = NotificationQuota.select(items.shuffled())
             XCTAssertLessThanOrEqual(chosen.count, NotificationQuota.total)
-            XCTAssertEqual(Set(chosen.map(\.id)).count, chosen.count)
+            let ids: Set<String> = Set(chosen.map { $0.id })
+            XCTAssertEqual(ids.count, chosen.count)
             return (chosen.filter { $0.kind == "TASK_DUE" }, chosen.filter { $0.kind == "HABIT_DUE" })
         }
         XCTAssertEqual(select(tasks: 0, habits: 2).habits.count, 48)
         XCTAssertEqual(select(tasks: 12, habits: 2).habits.count, 48)
         // 习惯再多，最近的 30 条任务提醒也不会被挤掉。
-        XCTAssertEqual(select(tasks: 100, habits: 30).tasks.map(\.ownerUid), (0..<30).map { "t\($0)" })
+        XCTAssertEqual(owners(select(tasks: 100, habits: 30).tasks, kind: "TASK_DUE"), taskOwners(30))
         XCTAssertEqual(select(tasks: 100, habits: 30).habits.count, 30)
         XCTAssertEqual(select(tasks: 100, habits: 0).tasks.count, 60)
         // 任务都在近处时，每个习惯仍有下一次。
-        let near = NotificationQuota.select((0..<100).map { planned("TASK_DUE", "t\($0)", hours: Double($0)) }
-            + (0..<3).map { planned("HABIT_DUE", "h\($0)", hours: Double(500 + $0)) })
-        XCTAssertEqual(near.filter { $0.kind == "TASK_DUE" }.map(\.ownerUid), (0..<57).map { "t\($0)" })
+        let habits: [PlannedNotification] = (0..<3).map { (habit: Int) -> PlannedNotification in
+            planned("HABIT_DUE", "h\(habit)", hours: Double(500 + habit))
+        }
+        let near = NotificationQuota.select(plannedTasks(100, from: 0) + habits)
+        XCTAssertEqual(owners(near, kind: "TASK_DUE"), taskOwners(57))
         XCTAssertEqual(near.suffix(3).map(\.ownerUid), ["h0", "h1", "h2"])
     }
 
     func testRareHabitIsNotCrowdedOutByDailyOnes() {
-        let items = (0..<4).flatMap { habit in (0..<60).map { planned("HABIT_DUE", "daily\(habit)", hours: Double($0 * 24 + habit)) } }
-            + [planned("HABIT_DUE", "once", hours: 24 * 60)]
+        let items: [PlannedNotification] = plannedHabits(4, days: 60, name: "daily") + [planned("HABIT_DUE", "once", hours: 24 * 60)]
         XCTAssertTrue(NotificationQuota.select(items).contains { $0.ownerUid == "once" })
     }
 
