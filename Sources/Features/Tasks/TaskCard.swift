@@ -12,18 +12,20 @@ struct TaskCard: View {
         var toggleStar: () -> Void
         var toggleGiveUp: () -> Void
         var archive: () -> Void
+        var unarchive: () -> Void = {}
         var delete: () -> Void
-        /// 延期：数量与单位（true 为小时）。
+        /// 延期：数量与单位（true 为小时）；「自定义…」打开延期窗口。
         var postpone: (Int, Bool) -> Void = { _, _ in }
-        /// 选中 / 取消选中（多选）。
-        var select: () -> Void = {}
+        var postponeCustom: () -> Void = {}
+        /// 选中 / 取消选中；只有能多选的任务页提供，其他页面不显示「选择」。
+        var select: (() -> Void)? = nil
         /// 保留 v1 完整任务链接，另提供 Android v6 兼容草案。
         var share: () -> Void = {}
         var shareAndroid: (() -> Void)? = nil
         /// 查看详情；点按卡片时打开详情还是编辑窗口由任务页决定（`tap`）。
         var detail: (() -> Void)? = nil
         var tap: (() -> Void)? = nil
-        /// 保存到系统日历（只有有截止时间的任务）。
+        /// 打开「添加到日历」（只有有截止时间的任务）。
         var addToCalendar: (() -> Void)? = nil
     }
 
@@ -110,29 +112,32 @@ struct TaskCard: View {
         .modifier(CardActivation(title: task.title, selected: selected, open: actions?.tap ?? actions?.open, select: actions?.select))
         .accessibilityActions {
             if let actions, selected == nil {
-                if !task.isAbandoned {
+                if canToggleComplete {
                     Button(task.isCompleted ? "取消完成" : "标记完成", action: actions.toggleComplete)
                 }
                 Button("编辑", action: actions.open)
                 Button(task.isStarred ? "取消标星" : "标星", action: actions.toggleStar)
-                Button("选择", action: actions.select)
+                if let select = actions.select { Button("选择", action: select) }
             }
         }
         .contextMenu {
             if let actions {
                 Button(task.isCompleted ? "取消完成" : "标记完成", systemImage: task.isCompleted ? "arrow.uturn.backward.circle" : "checkmark.circle",
                        action: actions.toggleComplete)
-                    .disabled(task.isAbandoned)
+                    .disabled(!canToggleComplete)
                 menu(actions)
             }
         }
         .confirmAndroidLink($confirmAndroidShare) { actions?.shareAndroid?() }
     }
 
+    /// 已放弃、已归档的任务不能直接完成或取消完成。
+    private var canToggleComplete: Bool { TaskCommands.canApply(.markComplete, to: task.state) }
+
     /// 悬停时浮在右下角的玻璃按钮：完成 / 取消完成，以及「更多」菜单（与右键菜单相同），不占用卡片布局。
     private func hoverActions(_ actions: Actions) -> some View {
         HStack(spacing: 6) {
-            if !task.isAbandoned {
+            if canToggleComplete {
                 Button(action: actions.toggleComplete) {
                     Label(task.isCompleted ? "取消完成" : "完成", systemImage: task.isCompleted ? "arrow.uturn.backward" : "checkmark")
                         .font(.caption.weight(.semibold))
@@ -168,29 +173,47 @@ struct TaskCard: View {
         if let detail = actions.detail { Button("查看详情", systemImage: "doc.text.magnifyingglass", action: detail) }
         Button("编辑", systemImage: "pencil", action: actions.open)
         Button(task.isStarred ? "取消标星" : "标星", systemImage: task.isStarred ? "star.slash" : "star", action: actions.toggleStar)
-        if task.state == .active, task.dueAt != nil {
-            Menu("延期", systemImage: "calendar.badge.clock") {
-                ForEach(TaskDisplaySettings.postponeOptions, id: \.title) { option in
-                    Button(option.title) { actions.postpone(option.amount, option.hours) }
-                }
-            }
-        }
-        if TaskCommands.canApply(.markGiveUp, to: task.state) {
-            Button(task.isAbandoned ? "取消放弃" : "放弃", systemImage: task.isAbandoned ? "arrow.uturn.backward" : "nosign", action: actions.toggleGiveUp)
-        }
-        Button(TaskCommands.canApply(.markArchive, to: task.state) ? "归档" : "归档（需先完成或放弃）", systemImage: "archivebox", action: actions.archive)
-            .disabled(!TaskCommands.canApply(.markArchive, to: task.state))
+        if task.state == .active { FocusStartMenu(target: .init(id: task.id, isHabit: false)) }
+        TaskStateMenu(task: task, actions: actions)
         Button("复制分享链接", systemImage: "link", action: actions.share)
         if actions.shareAndroid != nil {
             Button("复制 Android v6 链接…", systemImage: "link.badge.plus") { confirmAndroidShare = true }
                 .disabled(task.dueAt == nil)
         }
         if let addToCalendar = actions.addToCalendar, task.dueAt != nil {
-            Button("添加到日历", systemImage: "calendar.badge.plus", action: addToCalendar)
+            Button("添加到日历…", systemImage: "calendar.badge.plus", action: addToCalendar)
         }
         Divider()
-        Button("选择", systemImage: "checkmark.circle", action: actions.select)
+        if let select = actions.select { Button("选择", systemImage: "checkmark.circle", action: select) }
         Button("删除", systemImage: "trash", role: .destructive, action: actions.delete)
+    }
+}
+
+/// 由任务状态决定的菜单项：延期、放弃、归档。卡片菜单与任务详情的「更多操作」共用，两处规则相同。
+struct TaskStateMenu: View {
+    let task: TaskItem
+    let actions: TaskCard.Actions
+
+    var body: some View {
+        if task.state == .active, task.dueAt != nil {
+            Menu("延期", systemImage: "calendar.badge.clock") {
+                ForEach(TaskDisplaySettings.postponeOptions, id: \.title) { option in
+                    Button(option.title) { actions.postpone(option.amount, option.hours) }
+                }
+                Divider()
+                Button("自定义…", action: actions.postponeCustom)
+            }
+        }
+        if TaskCommands.canApply(.markGiveUp, to: task.state) {
+            Button(task.isAbandoned ? "取消放弃" : "放弃", systemImage: task.isAbandoned ? "arrow.uturn.backward" : "nosign", action: actions.toggleGiveUp)
+        }
+        if task.isArchived {
+            Button("取消归档", systemImage: "arrow.uturn.backward", action: actions.unarchive)
+        } else {
+            let canArchive = TaskCommands.canApply(.markArchive, to: task.state)
+            Button(canArchive ? "归档" : "归档（需先完成或放弃）", systemImage: "archivebox", action: actions.archive)
+                .disabled(!canArchive)
+        }
     }
 }
 

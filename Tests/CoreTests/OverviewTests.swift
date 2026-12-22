@@ -308,6 +308,18 @@ final class OverviewTests: XCTestCase {
         XCTAssertTrue(weeks.allSatisfy { $0.count == 7 })
     }
 
+    /// 「完成时间分布」的时段名不折行：每行只有一行文字高，英文 Overnight、Afternoon 也一样。
+    func testPeriodNamesStayOnOneLine() {
+        func height<V: View>(_ view: V) -> CGFloat { NSHostingView(rootView: view).fittingSize.height }
+        let periods = OverviewStore.Period.allCases.map { OverviewStore.PeriodCount(period: $0, count: 3) }
+        let line = height(Text(verbatim: "1").font(.callout))
+        for period in periods {
+            let one = height(OverviewPeriodCard(periods: [period]).frame(width: 300))
+            let two = height(OverviewPeriodCard(periods: [period, periods.first { $0.period != period.period }!]).frame(width: 300))
+            XCTAssertEqual(two - one, line + 12, accuracy: 0.5, period.period.title)
+        }
+    }
+
     func testMetricFormatting() {
         XCTAssertEqual(OverviewMetricsCard.percent(66.6), "67%")
         XCTAssertEqual(OverviewMetricsCard.pointDelta(10), "+10%")
@@ -331,6 +343,7 @@ final class OverviewTests: XCTestCase {
         let hosting = NSHostingView(rootView: view)
         hosting.frame = NSRect(x: 0, y: 0, width: width, height: 950)
         let window = NSWindow(contentRect: hosting.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.animationBehavior = .none
         window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
         window.backgroundColor = .windowBackgroundColor
         window.contentView = hosting

@@ -17,12 +17,12 @@ struct TaskListView: View {
     /// 多选：nil 表示不在多选状态。
     @State private var selection: Set<String>?
     @State private var pendingBatchDelete = false
-    @State private var showingCategories = false
     @State private var showingNewCategory = false
     @State private var importingCalendar = false
     @AppStorage(TaskDisplaySettings.tapOpensDetailKey) private var tapOpensDetail = true
     @AppStorage(CardLayout.storageKey) private var layoutRaw = CardLayout.single.rawValue
     @Environment(\.palette) private var t
+    @Environment(\.appModel) private var model
 
     /// 氛围光颜色：有逾期任务时为 Error，有 24 小时内到期的为 Tertiary，否则为主色。
     static func tone(for tasks: [TaskItem], now: Date, palette: DeadlinerPalette) -> Color {
@@ -50,6 +50,8 @@ struct TaskListView: View {
                 layout: CardLayout(rawValue: layoutRaw) ?? .single,
                 selection: selection,
                 isFiltered: store.isFiltered,
+                categoryFilter: $store.categoryFilter,
+                onClearFilters: { store.clearFilters() },
                 archiveMatches: archiveMatches(store.searchText),
                 onShowArchive: onShowArchive.map { show in { show(store.searchText) } },
                 sweep: store.sweep,
@@ -73,23 +75,17 @@ struct TaskListView: View {
                 Menu {
                     Toggle("只看星标", systemImage: "star", isOn: $store.starredOnly)
                     Divider()
-                    Picker("分类", selection: $store.categoryFilter) {
-                        Text("全部分类").tag(String?.none)
-                        Divider()
-                        ForEach(store.categories.values.sorted { $0.sortOrder < $1.sortOrder }) { category in
-                            Text(category.name).tag(Optional(category.id))
-                        }
-                        Text("未分类").tag(Optional(TaskListStore.uncategorized))
-                    }
-                    .pickerStyle(.inline)
+                    CategoryFilterMenu(filter: $store.categoryFilter, categories: store.categories)
                     Button("新建分类…") { showingNewCategory = true }
-                    Button("分类详情…") { showingCategories = true }
+                    Button("分类详情…") { store.browsingCategories = true }
                     Picker("完成时机", selection: $store.timingFilter) {
                         Text("全部任务").tag(CompletionTiming?.none)
                         Divider()
                         ForEach(CompletionTiming.allCases) { Text($0.title).tag(Optional($0)) }
                     }
                     .pickerStyle(.inline)
+                    Divider()
+                    Button("清除筛选") { store.clearFilters() }.disabled(!store.isFiltered)
                 } label: {
                     Label("筛选", systemImage: store.isFiltered
                           ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
@@ -145,7 +141,10 @@ struct TaskListView: View {
         .onChange(of: hideFinished, initial: true) { store.hideFinished = hideFinished }
         // 离开任务页时进入新的一轮：再切回来（或重新打开窗口）时所有卡片播放一次进度动画。
         // 第一次打开时本来就是新的一轮。放在离开时而不是出现时，避免切回来的第一帧先按旧一轮画出进度。
-        .onDisappear { store.sweep.generation += 1 }
+        .onDisappear {
+            store.sweep.generation += 1
+            store.browsingCategories = false
+        }
         .onChange(of: store.visibleTasks.map(\.id)) { _, ids in
             // 同步或筛选后，去掉已经不在列表中的选中项。
             if let current = selection { selection = current.intersection(ids) }
@@ -157,7 +156,7 @@ struct TaskListView: View {
         } message: {
             Text("启用同步后，删除也会同步到手机。")
         }
-        .taskSheets(store: store, commands: commands, categoryCommands: categoryCommands)
+        .taskSheets(store: store, commands: commands, categoryCommands: categoryCommands, active: !store.browsingCategories)
         .sheet(isPresented: $importingCalendar) {
             CalendarImportSheet(commands: commands, onClose: { importingCalendar = false }) { count in
                 importingCalendar = false
@@ -170,17 +169,15 @@ struct TaskListView: View {
                              onCreated: { _ in showingNewCategory = false },
                              onCancel: { showingNewCategory = false })
         }
-        .sheet(isPresented: $showingCategories) {
-            CategoryBrowserSheet(commands: categoryCommands, onClose: { showingCategories = false },
-                                 openTask: { id in
-                                     showingCategories = false
-                                     if let draft = commands.draft(for: id) { store.editor = .init(draft: draft) }
-                                 },
-                                 filterTasks: { id in
-                                     showingCategories = false
-                                     store.categoryFilter = id
-                                 })
-            .deadlinerTheme()
+        .sheet(isPresented: $store.browsingCategories) {
+            if let model {
+                CategoryBrowserSheet(model: model, onClose: { store.browsingCategories = false },
+                                     filterTasks: { id in
+                                         store.browsingCategories = false
+                                         store.categoryFilter = CategoryFilter(selected: [id])
+                                     })
+                .deadlinerTheme()
+            }
         }
     }
 
@@ -259,8 +256,10 @@ struct TaskListContent: View {
     var onSetupSync: (() -> Void)?
     var layout: CardLayout = .single
     var selection: Set<String>?
-    /// 有分类筛选时，空列表显示「没有找到」而不是新手提示。
+    /// 有筛选时，空列表说明是筛选造成的，而不是新手提示。
     var isFiltered = false
+    var categoryFilter: Binding<CategoryFilter> = .constant(CategoryFilter())
+    var onClearFilters: (() -> Void)?
     var archiveMatches = 0
     var onShowArchive: (() -> Void)?
     /// 进度动画的轮次（见 `CardSweep`）。
@@ -288,6 +287,12 @@ struct TaskListContent: View {
                     .foregroundStyle(t.error)
                     .padding(.horizontal, 32)
                     .padding(.bottom, 8)
+            }
+            if categoryFilter.wrappedValue.isActive {
+                CategoryFilterBar(filter: categoryFilter, categories: categories)
+                    .readableWidth(layout.maxContentWidth)
+                    .padding(.horizontal, 28)
+                    .padding(.top, 12)
             }
             if tasks.isEmpty && !isLoading {
                 emptyState
@@ -333,8 +338,11 @@ struct TaskListContent: View {
         VStack(spacing: 10) {
             Image(systemName: "checklist")
                 .font(.system(size: 36))
-            Text(searchText.isEmpty && !isFiltered ? "暂无任务" : "没有找到匹配的任务")
+            Text(!searchText.isEmpty ? "没有找到匹配的任务" : isFiltered ? "没有符合筛选条件的任务" : "暂无任务")
                 .font(.callout)
+            if isFiltered, let onClearFilters {
+                Button("清除筛选", action: onClearFilters).padding(.top, 6)
+            }
             if searchText.isEmpty, !isFiltered, let onSetupSync {
                 Button("配置同步", action: onSetupSync)
                     .buttonStyle(.borderedProminent)

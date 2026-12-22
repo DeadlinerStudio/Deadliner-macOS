@@ -3,7 +3,7 @@ import Shared
 @testable import DeadlinerTestHost
 
 @MainActor
-private final class FakeLifi: LifiClient {
+final class FakeLifi: LifiClient {
     var listener: IosLifiEventListener?
     var sent: [String] = []
     var submitted: [String] = []
@@ -515,7 +515,7 @@ final class LifiConversationTests: XCTestCase {
         XCTAssertTrue(detail(0, nil).hasPrefix(localizedExpectation("可能包含任意日期的任务。", "Tasks from any date may be included.")))
     }
 
-    func testSwitchResetsChatOnlyOnceWhileKeepingHistoryAndProfile() async throws {
+    func testSwitchMovesChatToHistoryOnceAndForgetsTheOldContext() async throws {
         let suite = "qa-switch-\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -535,7 +535,9 @@ final class LifiConversationTests: XCTestCase {
         XCTAssertTrue(first.closed)
         XCTAssertTrue(store.messages.isEmpty)
         XCTAssertEqual(db.memory.getUserProfile(), "synthetic profile")
-        XCTAssertEqual(db.memory.readSession(sessionId: old), "synthetic history")
+        // 发给旧服务的上下文不留着，旧对话只在历史里查看。
+        XCTAssertEqual(db.memory.readSession(sessionId: old), "")
+        XCTAssertEqual(store.history.map(\.title), ["QA"])
         XCTAssertFalse(store.applyPendingProviderChange(defaults: defaults))
         XCTAssertEqual(db.memory.activeLifiSessionId(), new)
     }

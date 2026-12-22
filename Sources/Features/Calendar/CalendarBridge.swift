@@ -8,17 +8,19 @@ final class CalendarBridge {
     static let shared = CalendarBridge()
     /// 导入时不显示的日历（与安卓「自定义日历导入黑名单」相同），逗号分隔的日历 ID。
     static let excludedKey = "calendar.excludedCalendars"
+    /// 上次添加事件用的日历 ID。
+    static let lastUsedKey = "calendar.lastUsedCalendar"
 
     let store = EKEventStore()
 
     enum BridgeError: LocalizedError, Equatable {
-        case denied, noDeadline, noCalendar
+        case denied, noCalendar, calendarUnavailable
 
         var errorDescription: String? {
             switch self {
             case .denied: String(localized: "没有日历权限。请在「系统设置 → 隐私与安全性 → 日历」中允许 Deadliner for macOS。")
-            case .noDeadline: String(localized: "这个任务没有截止时间，无法放进日历")
             case .noCalendar: String(localized: "没有可写入的日历，请先在「日历」App 中添加一个日历")
+            case .calendarUnavailable: String(localized: "所选的日历已不能写入，请重新选择")
             }
         }
     }
@@ -50,22 +52,52 @@ final class CalendarBridge {
         return lines.joined(separator: "\n")
     }
 
-    /// 保存到默认日历；同一日历中已有同名、同时间的事件时不再重复添加。
-    func save(_ draft: TaskDraft) async throws -> SaveResult {
-        guard let times = Self.eventTimes(start: draft.startAt, due: draft.dueAt) else { throw BridgeError.noDeadline }
-        try await requestAccess()
-        guard let calendar = store.defaultCalendarForNewEvents else { throw BridgeError.noCalendar }
-        let title = draft.title.trimmingCharacters(in: .whitespacesAndNewlines)
-        let existing = store.events(matching: store.predicateForEvents(withStart: times.start, end: times.end, calendars: [calendar]))
-        if existing.contains(where: { $0.title == title && $0.startDate == times.start && $0.endDate == times.end }) {
+    // MARK: - 添加
+
+    /// 要写进系统日历的事件，在「添加到日历」窗口里确认。
+    struct NewEvent: Equatable {
+        var title: String
+        var notes: String
+        var start: Date
+        var end: Date
+        var calendarId: String
+        /// 提前多少分钟提醒；0 为开始时，nil 为不提醒。
+        var alarmMinutes: Int?
+    }
+
+    /// 可以写入的日历（订阅、节假日和生日等只读日历不列出）。
+    func writableCalendars() -> [Calendar_] {
+        store.calendars(for: .event).filter(\.allowsContentModifications)
+            .map { Calendar_(id: $0.calendarIdentifier, title: $0.title, source: $0.source?.title ?? "") }
+            .sorted { ($0.source, $0.title) < ($1.source, $1.title) }
+    }
+
+    var defaultCalendarId: String? { store.defaultCalendarForNewEvents?.calendarIdentifier }
+
+    /// 预先选中的日历：上次用过的 → 系统的默认日历 → 第一个。
+    nonisolated static func preferredCalendar(_ calendars: [Calendar_], lastUsed: String?, systemDefault: String?) -> String? {
+        [lastUsed, systemDefault].compactMap { $0 }.first { id in calendars.contains { $0.id == id } } ?? calendars.first?.id
+    }
+
+    /// 保存到所选日历；同一日历中已有同名、同时间的事件时不再重复添加。
+    func save(_ new: NewEvent) throws -> SaveResult {
+        guard hasReadAccess else { throw BridgeError.denied }
+        guard let calendar = store.calendar(withIdentifier: new.calendarId), calendar.allowsContentModifications else {
+            throw BridgeError.calendarUnavailable
+        }
+        // 开始与结束相同时查询范围不能为空。
+        let end = max(new.end, new.start.addingTimeInterval(60))
+        let existing = store.events(matching: store.predicateForEvents(withStart: new.start, end: end, calendars: [calendar]))
+        if existing.contains(where: { $0.title == new.title && $0.startDate == new.start && $0.endDate == new.end }) {
             return .duplicate(calendar: calendar.title)
         }
         let event = EKEvent(eventStore: store)
         event.calendar = calendar
-        event.title = title
-        event.startDate = times.start
-        event.endDate = times.end
-        event.notes = Self.eventNotes(draft)
+        event.title = new.title
+        event.startDate = new.start
+        event.endDate = new.end
+        event.notes = new.notes
+        if let minutes = new.alarmMinutes { event.addAlarm(EKAlarm(relativeOffset: -Double(minutes) * 60)) }
         try store.save(event, span: .thisEvent, commit: true)
         return .saved(calendar: calendar.title)
     }

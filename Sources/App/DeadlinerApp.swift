@@ -1,4 +1,5 @@
 import SwiftUI
+import UserNotifications
 
 @main
 struct DeadlinerApp: App {
@@ -7,6 +8,8 @@ struct DeadlinerApp: App {
     @Environment(\.openWindow) private var openWindow
 
     var body: some Scene {
+        // 登录时自动打开的应用没有主窗口，所以打开窗口的入口在这里提供，不等主窗口出现。
+        let _ = appDelegate.openWindow = openWindow
         WindowGroup("Deadliner", id: "main") {
             RootView(appDelegate: appDelegate)
                 .deadlinerTheme()
@@ -15,19 +18,24 @@ struct DeadlinerApp: App {
         .windowToolbarStyle(.unified)
         .commands {
             CommandGroup(replacing: .newItem) {
-                Button("新建任务") { appDelegate.model?.newTask() }
-                    .keyboardShortcut("n", modifiers: [.command])
+                Button("新建任务") {
+                    appDelegate.showMainWindow()
+                    appDelegate.model?.newTask()
+                }
+                .keyboardShortcut("n", modifiers: [.command])
                 Button("快速添加") {
                     appDelegate.showMainWindow()
-                    appDelegate.model?.showingQuickAdd = true
+                    appDelegate.model?.openQuickAdd()
                 }
                 .keyboardShortcut("n", modifiers: [.command, .option])
+                Button("记灵感…") { appDelegate.showQuickCapture() }
+                    .keyboardShortcut("i", modifiers: [.command, .shift])
                 Button("新建分类…") {
                     appDelegate.showMainWindow()
-                    appDelegate.model?.showingNewCategory = true
+                    appDelegate.model?.openNewCategory()
                 }
                 .keyboardShortcut("n", modifiers: [.command, .shift])
-                Button("Lifi AI") { appDelegate.openLifiAction?() }
+                Button("Lifi AI") { appDelegate.showLifi() }
                     .keyboardShortcut("l", modifiers: [.command])
             }
             CommandGroup(after: .textEditing) {
@@ -44,9 +52,17 @@ struct DeadlinerApp: App {
             CommandMenu("前往") {
                 Button("CLI 任务（只读）") { openWindow(id: "cli-tasks") }
                 Divider()
-                ForEach(Array(AppModel.Page.allCases.enumerated()), id: \.element) { index, page in
-                    Button(page.title) { appDelegate.model?.page = page }
-                        .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")), modifiers: [.command])
+                Button("搜索全部内容") {
+                    appDelegate.showMainWindow()
+                    appDelegate.model?.openSearch()
+                }
+                .keyboardShortcut("f", modifiers: [.command, .shift])
+                ForEach(Array(AppModel.Page.allCases.filter { $0 != .search }.enumerated()), id: \.element) { index, page in
+                    Button(page.title) {
+                        appDelegate.showMainWindow()
+                        appDelegate.model?.go(to: page)
+                    }
+                    .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")), modifiers: [.command])
                 }
             }
             CommandGroup(after: .toolbar) {
@@ -64,7 +80,7 @@ struct DeadlinerApp: App {
         // 专注计时窗：可以置顶，关闭窗口不会结束计时。
         Window("专注", id: FocusTimerWindow.id) {
             if let model = appDelegate.model {
-                FocusTimerWindowView(timer: model.focusTimer)
+                FocusTimerWindowView(timer: model.focusTimer, store: model.focus)
                     .modifier(AppearancePreferences())
                     .deadlinerTheme()
             }
@@ -78,7 +94,7 @@ struct DeadlinerApp: App {
                 LifiAssistantView(store: model.lifi, openSettings: {
                     SettingsCategory.requestOpen(.lifi)
                     appDelegate.showMainWindow()
-                    model.page = .settings
+                    model.go(to: .settings)
                 })
                 .modifier(AppearancePreferences())
                 .deadlinerTheme()
@@ -117,15 +133,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private(set) var model: AppModel?
     private(set) var startupError: String?
     private var menuBar: MenuBarController?
-    /// 由主窗口内容在出现时提供，用于在主窗口关闭后从菜单栏重新打开它。
-    var openMainWindowAction: (() -> Void)?
-    /// 打开专注计时窗（倒计时结束的通知点开时使用）。
-    var openFocusWindowAction: (() -> Void)?
-    /// 打开每日概览弹窗。
-    var openDailyBriefAction: (() -> Void)?
-    /// 打开 Lifi AI 对话窗口。
-    var openLifiAction: (() -> Void)?
+    /// 打开各个窗口，由 `DeadlinerApp` 在启动时提供。
+    var openWindow: OpenWindowAction?
     private var dailyBrief: DailyBriefController?
+    private let quickCapture = QuickCapturePanel()
+    private var notificationRouter: NotificationRouter?
 
     /// 作为单元测试的宿主运行时为 true。此时不打开正式数据库、不启动同步，
     /// 避免测试读到用户的同步设置而连接真实的 WebDAV。
@@ -157,35 +169,53 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         guard let model else { return }
         AppearancePreferences.apply(UserDefaults.standard.string(forKey: "appearance") ?? AppearanceMode.system.rawValue)
+        model.hasOpenSheet = { [weak self] in self?.mainWindow?.attachedSheet != nil }
+        // 从菜单栏面板或提醒完成正在计时的任务时，主窗口可能没有打开，或者被别的窗口挡住。
+        model.showTimerConflict = { [weak self] in
+            guard let self, !self.isMainWindowKey else { return }
+            self.showMainWindow()
+        }
         menuBar = MenuBarController(model: model) { [weak self] in self?.showMainWindow() }
-        let notifications = NotificationController(database: model.container.database) { [weak self, weak model] _, kind in
-            if kind == "FOCUS_TIMER" {
-                NSApp.activate(ignoringOtherApps: true)
-                self?.openFocusWindowAction?()
+        let router = NotificationRouter(model: model, mainWindow: { [weak self] in self?.mainWindow }) { [weak self] in self?.showMainWindow() }
+        notificationRouter = router
+        let notifications = NotificationController(database: model.container.database) { [weak self] reminder in
+            if reminder.kind == "FOCUS_TIMER" {
+                self?.showFocusTimer()
                 return
             }
-            model?.page = kind.hasPrefix("HABIT") ? .habits : kind == DailySummary.kind ? .overview : .tasks
-            self?.showMainWindow()
+            router.open(reminder)
         }
-        notifications.perform = { [weak model] action, uid in
+        notifications.perform = { [weak model] action, reminder in
             guard let model else { return }
+            let uid = reminder.ownerUid
             switch action {
             case .complete:
                 if model.taskCommands.item(uid)?.state == .active { try? model.taskCommands.toggleComplete(uid) }
             case .delete:
                 try? model.taskCommands.delete(uid)
-            case .later:
+            case .checkIn:
+                if let day = reminder.day { _ = try? model.habitCommands.checkIn(uid, on: day) }
+            case .later, .ignore:
                 break
             }
         }
         notifications.start()
         model.notifications = notifications
-        // 主窗口内容出现后才有打开窗口的入口，稍后再开始判断。
+        // 不等主窗口出现：登录时自动打开时没有主窗口，同步、提醒和菜单栏也要照常工作。
+        model.start()
+        // 登录时自动打开，或系统为了执行提醒上的按钮而启动应用时，只在后台和菜单栏运行，不弹出主窗口。
+        // 登录时 SwiftUI 本来就不创建主窗口，这里关掉系统恢复的，或因提醒启动时创建的。
+        let clicked = notification.userInfo?[NSApplication.launchUserNotificationUserInfoKey] as? UNNotificationResponse
+        if SystemLoginItem.isLoginLaunch(NSAppleEventManager.shared().currentAppleEvent)
+            || clicked.flatMap({ TaskNotificationActions.action(for: $0.actionIdentifier) }) != nil {
+            mainWindow?.close()
+        }
+        // 等启动完成再开始判断。
         DispatchQueue.main.async { [weak self] in
             let brief = DailyBriefController { [weak self] in
-                guard let open = self?.openDailyBriefAction else { return false }
+                guard let open = self?.openWindow else { return false }
                 NSApp.activate(ignoringOtherApps: true)
-                open()
+                open(id: DailyBriefSettings.windowId)
                 return true
             }
             brief.start()
@@ -193,14 +223,51 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    /// 主窗口内容出现。
+    func mainWindowAppeared() {
+        // 这时窗口还没有完全显示，下一轮再处理。
+        DispatchQueue.main.async { [self] in
+            // 主窗口平时每次启动都会打开，不用系统恢复。恢复的窗口关掉后仍留在窗口列表里，会被当成现在的主窗口。
+            mainWindow?.isRestorable = false
+            notificationRouter?.flush()
+        }
+    }
+
+    private var mainWindow: NSWindow? {
+        NSApp.windows.first { $0.identifier?.rawValue.hasPrefix("main") == true }
+    }
+
+    /// 用户正在操作主窗口或它的弹窗。
+    private var isMainWindowKey: Bool {
+        guard let main = mainWindow, main.isVisible else { return false }
+        return main.isKeyWindow || main.attachedSheet?.isKeyWindow == true
+    }
+
     /// 激活应用并显示主窗口；主窗口已关闭时重新打开。
     func showMainWindow() {
         NSApp.activate(ignoringOtherApps: true)
-        if let window = NSApp.windows.first(where: { $0.identifier?.rawValue.hasPrefix("main") == true }) {
+        if let window = mainWindow {
             window.makeKeyAndOrderFront(nil)
         } else {
-            openMainWindowAction?()
+            openWindow?(id: "main")
         }
+    }
+
+    /// 打开专注计时窗。
+    func showFocusTimer() {
+        NSApp.activate(ignoringOtherApps: true)
+        openWindow?(id: FocusTimerWindow.id)
+    }
+
+    /// 打开 Lifi AI 对话窗口。
+    func showLifi() {
+        NSApp.activate(ignoringOtherApps: true)
+        openWindow?(id: LifiWindow.id)
+    }
+
+    /// 「记灵感」小窗：不打开主窗口。从菜单栏打开时也不切换到 Deadliner。
+    func showQuickCapture() {
+        if let model { quickCapture.show(store: model.capture) }
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
@@ -218,6 +285,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         dailyBrief?.stop()
+        notificationRouter?.stop()
         menuBar?.tearDown()
         model?.stop()
     }
@@ -250,8 +318,6 @@ struct RootView: View {
     let appDelegate: AppDelegate
     @Environment(\.palette) private var t
 
-    @Environment(\.openWindow) private var openWindow
-
     var body: some View {
         content.modifier(AppearancePreferences())
     }
@@ -260,16 +326,7 @@ struct RootView: View {
     private var content: some View {
         if let model = appDelegate.model {
             MainView(model: model)
-                .onAppear {
-                    model.start()
-                    appDelegate.openMainWindowAction = { openWindow(id: "main") }
-                    appDelegate.openFocusWindowAction = { openWindow(id: FocusTimerWindow.id) }
-                    appDelegate.openDailyBriefAction = { openWindow(id: DailyBriefSettings.windowId) }
-                    appDelegate.openLifiAction = {
-                        NSApp.activate(ignoringOtherApps: true)
-                        openWindow(id: LifiWindow.id)
-                    }
-                }
+                .onAppear { appDelegate.mainWindowAppeared() }
         } else {
             Text("数据库打开失败：\(appDelegate.startupError ?? String(localized: "未知错误"))")
                 .foregroundStyle(t.error)
@@ -282,7 +339,6 @@ struct RootView: View {
 struct MainView: View {
     @Bindable var model: AppModel
     @State private var editingProfile = false
-    @State private var timerConflictError: String?
     @AppStorage(Onboarding.doneKey) private var onboardingDone = false
     @Environment(\.palette) private var t
 
@@ -301,27 +357,29 @@ struct MainView: View {
                               categoryCommands: model.categoryCommands, habitCommands: model.habitCommands,
                               focus: model.focus, capture: model.capture,
                               onQuickAdd: { model.showingQuickAdd = true },
-                              onLifi: LifiSettings.isAvailable ? { AppDelegate.current?.openLifiAction?() } : nil,
+                              onLifi: LifiSettings.isAvailable ? { AppDelegate.current?.showLifi() } : nil,
                               onOpenIdeas: { model.page = .capture },
                               lifi: LifiSettings.isAvailable ? model.lifi : nil)
                 case .tasks:
                     TaskListView(store: model.taskList, commands: model.taskCommands, categoryCommands: model.categoryCommands,
                                  onQuickAdd: { model.showingQuickAdd = true },
-                                 onLifi: LifiSettings.isAvailable ? { AppDelegate.current?.openLifiAction?() } : nil,
+                                 onLifi: LifiSettings.isAvailable ? { AppDelegate.current?.showLifi() } : nil,
                                  onSetupSync: model.sync.status == .disabled ? {
                                      SettingsCategory.requestOpen(.sync)
                                      model.page = .settings
                                  } : nil,
                                  archiveMatches: { model.archive.taskMatchCount($0) },
                                  onShowArchive: { query in
-                                     model.archive.searchText = query
+                                     model.archive.showMatches(query)
                                      model.page = .archive
                                  })
                 case .habits:
                     HabitsView(store: model.habitList, commands: model.habitCommands, categories: model.taskList.categories)
                 case .capture:
                     CaptureView(store: model.capture, taskCommands: model.taskCommands, categoryCommands: model.categoryCommands,
-                                habitCommands: model.habitCommands, categories: model.taskList.categories)
+                                habitCommands: model.habitCommands, categories: model.taskList.categories,
+                                lifi: LifiSettings.isAvailable ? model.lifi : nil,
+                                openAISettings: openAISettings)
                 case .overview:
                     OverviewView(store: model.overview)
                 case .focus:
@@ -330,6 +388,10 @@ struct MainView: View {
                     ArchiveView(store: model.archive, commands: model.taskCommands)
                 case .settings:
                     SettingsView(sync: model.sync, backup: LocalBackup(database: model.container.database), notifications: model.notifications, onBackupImported: { model.refreshAll() }, lifiDatabase: model.container.database, layout: .page)
+                case .search:
+                    SearchView(store: model.search, tasks: model.taskList, habits: model.habitList, capture: model.capture, archive: model.archive,
+                               taskCommands: model.taskCommands, categoryCommands: model.categoryCommands, habitCommands: model.habitCommands,
+                               lifi: LifiSettings.isAvailable ? model.lifi : nil, openAISettings: openAISettings)
                 }
             }
             .displayScaled()
@@ -337,6 +399,7 @@ struct MainView: View {
             .onChange(of: model.taskList.searchText) { if !model.taskList.searchText.isEmpty { model.refreshIfStale(.archive) } }
             .environment(\.searchFocusRequest, model.searchFocusRequest)
             .environment(\.focusTimer, model.focusTimer)
+            .environment(\.focusStore, model.focus)
         }
         .sheet(isPresented: $model.showingNewCategory) {
             NewCategorySheet(commands: model.categoryCommands,
@@ -346,6 +409,7 @@ struct MainView: View {
         }
         .sheet(isPresented: $model.showingQuickAdd) {
             QuickAddSheet(lifi: model.lifi, taskCommands: model.taskCommands, habitCommands: model.habitCommands,
+                          categoryCommands: model.categoryCommands,
                           openTaskEditor: { draft in
                               model.showingQuickAdd = false
                               DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
@@ -377,19 +441,9 @@ struct MainView: View {
                 .deadlinerTheme()
                 .interactiveDismissDisabled()
         }
-        .confirmationDialog(
-            model.timerConflict.map { "「\($0.title)」正在专注计时" } ?? "",
-            isPresented: Binding(get: { model.timerConflict != nil }, set: { if !$0 { model.timerConflict = nil } }),
-            presenting: model.timerConflict
-        ) { conflict in
-            Button("结束专注并继续") {
-                model.resolveTimerConflict(conflict) { message in timerConflictError = message }
-            }
-            Button("取消", role: .cancel) {}
-        } message: { _ in
-            Text("会先结束并保存这次专注，再执行刚才的操作。")
-        }
+        .modifier(TimerConflictDialog(active: !sheetAsksTimerConflict))
         .overlay { CelebrationOverlay(trigger: model.celebration) }
+        .overlay(alignment: .bottom) { CreatedHabitHint(model: model) }
         .overlay(alignment: .bottom) {
             if let undo = model.undoCompletion {
                 HStack(spacing: 12) {
@@ -423,11 +477,17 @@ struct MainView: View {
             case .failure(let error): Text(error.localizedDescription)
             }
         }
-        .alert("无法完成操作", isPresented: Binding(get: { timerConflictError != nil }, set: { if !$0 { timerConflictError = nil } })) {
-            Button("好") {}
-        } message: {
-            Text(timerConflictError ?? "")
-        }
+        .environment(\.appModel, model)
+    }
+
+    /// 任务详情（用 `taskSheets` 的页面）或分类详情开着时，由弹窗里的那一份询问。
+    private var sheetAsksTimerConflict: Bool {
+        model.taskList.browsingCategories || model.taskList.detail != nil && [.tasks, .today, .search].contains(model.page)
+    }
+
+    private func openAISettings() {
+        SettingsCategory.requestOpen(.lifi)
+        model.page = .settings
     }
 
     private var shareAlertTitle: String {

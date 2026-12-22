@@ -9,7 +9,7 @@ import Shared
 @Observable
 final class AppModel {
     enum Page: String, CaseIterable, Identifiable {
-        case today, tasks, habits, capture, overview, focus, archive, settings
+        case today, tasks, habits, capture, overview, focus, archive, settings, search
         var id: String { rawValue }
 
         var title: String {
@@ -22,6 +22,7 @@ final class AppModel {
             case .focus: String(localized: "专注")
             case .archive: String(localized: "归档")
             case .settings: String(localized: "设置")
+            case .search: String(localized: "搜索")
             }
         }
 
@@ -35,18 +36,26 @@ final class AppModel {
             case .focus: "timer"
             case .archive: "archivebox"
             case .settings: "gearshape"
+            case .search: "magnifyingglass"
             }
         }
     }
 
     /// 打开应用时先看「今天」。
     var page: Page = .today {
-        didSet { if page != oldValue { refreshIfStale(page) } }
+        didSet { if page != oldValue { refreshIfStale(page == .search ? .archive : page) } }
     }
+    /// 主窗口上是否开着弹窗（由 AppDelegate 提供）。
+    @ObservationIgnored var hasOpenSheet: () -> Bool = { false }
+    /// 计时冲突的确认框在主窗口里；从菜单栏面板或提醒引出冲突时，先把主窗口带到前面。
+    @ObservationIgnored var showTimerConflict: () -> Void = {}
     /// 写入后没有立即刷新、切换过去时再读取的页面（见 `refreshAll`）。
     @ObservationIgnored private var stalePages: Set<Page> = []
     /// 每次 +1 时，当前页面的搜索框获得焦点（⌘F）。
     var searchFocusRequest = 0
+    let search = SearchStore()
+    /// 刚新建、今天不用打卡的习惯：提示用户它在「全部习惯」里。几秒后消失。
+    var createdHabit: HabitItem?
 
     @ObservationIgnored let container: MacCoreContainer
     @ObservationIgnored private(set) var taskList: TaskListStore!
@@ -67,6 +76,7 @@ final class AppModel {
     @ObservationIgnored private var shareDecode: _Concurrency.Task<Void, Never>?
     private enum Lifecycle { case created, running, stopped }
     @ObservationIgnored private var lifecycle = Lifecycle.created
+    var isRunning: Bool { lifecycle == .running }
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
     @ObservationIgnored private(set) var overview: OverviewStore!
     @ObservationIgnored private(set) var capture: CaptureStore!
@@ -90,7 +100,7 @@ final class AppModel {
         taskList = TaskListStore(database: database)
         habitList = HabitListStore(database: database) { [unowned self] in refreshAll(except: .habits) }
         archive = ArchiveStore(database: database, writes: container.writes) { [unowned self] in refreshAll() }
-        focus = FocusStore(database: database)
+        focus = FocusStore(database: database) { [unowned self] in refreshAll(except: .focus) }
         overview = OverviewStore(database: database)
         capture = CaptureStore(database: database, writes: container.writes)
         profile = ProfileStore(database: database)
@@ -100,8 +110,13 @@ final class AppModel {
         habitCommands = HabitCommands(database: database, writes: container.writes) { [unowned self] in refreshAll() }
         let alarm: FocusAlarmPort = AppDelegate.isRunningTests ? FocusAlarmPortCompanion.shared.NONE : FocusAlarmScheduler()
         focusTimer = FocusTimerStore(database: database, alarm: alarm) { [unowned self] in refreshAll() }
-        taskCommands.onTimerConflict = { [unowned self] in timerConflict = $0 }
-        habitCommands.onTimerConflict = { [unowned self] in timerConflict = $0 }
+        let ask: (TimerConflict) -> Void = { [unowned self] in
+            timerConflict = $0
+            showTimerConflict()
+        }
+        taskCommands.onTimerConflict = ask
+        habitCommands.onTimerConflict = ask
+        habitCommands.onCreatedNotDueToday = { [unowned self] in announce($0) }
         habitCommands.isTiming = { [unowned self] in focusTimer.isTiming(habit: $0) }
         lifi = LifiAssistantStore(database: database, taskCommands: taskCommands, habitCommands: habitCommands) { [unowned self] in refreshAll() }
         taskCommands.onCompleted = { [unowned self] id in
@@ -144,6 +159,41 @@ final class AppModel {
         for id in undo.ids where container.database.tasks.find(uid: id)?.state == TaskState.completed {
             try? taskCommands.toggleComplete(id)
         }
+    }
+
+    // MARK: - 搜索与新建的习惯
+
+    /// 从菜单、快捷键、菜单栏或别的窗口切换页面。主窗口上开着弹窗时不切换并返回 false：
+    /// 切换会直接关掉弹窗，没保存的内容就丢了。
+    @discardableResult
+    func go(to target: Page) -> Bool {
+        guard !hasOpenSheet() else { return false }
+        page = target
+        return true
+    }
+
+    /// ⇧⌘F：从任何页面打开搜索并聚焦输入框。
+    func openSearch() {
+        if go(to: .search) { searchFocusRequest += 1 }
+    }
+
+    /// 新习惯今天不用打卡时不会出现在今天的列表里。正在看「全部习惯」时直接滚动过去，否则给出提示。
+    private func announce(_ habit: HabitItem) {
+        if page == .habits, habitList.scope == .all, !habitList.filtered([habit]).isEmpty {
+            habitList.reveal = habit.id
+            return
+        }
+        createdHabit = habit
+        DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak self] in
+            if self?.createdHabit?.id == habit.id { self?.createdHabit = nil }
+        }
+    }
+
+    func showCreatedHabit() {
+        guard let habit = createdHabit else { return }
+        createdHabit = nil
+        habitList.show(habit)
+        page = .habits
     }
 
     // MARK: - 分享链接
@@ -255,6 +305,7 @@ final class AppModel {
                 guard let self, self.lifecycle == .running else { return }
                 self.habitList.rollOverIfNeeded()
                 self.habitList.refresh()
+                self.focus.refresh()
                 self.runAutoArchive()
             }
         })
@@ -295,18 +346,20 @@ final class AppModel {
     }
 
     /// 任何写入（包括同步合并）之后调用。任务、习惯由 Core 在后台读取；
-    /// 归档页和专注记录列表要在主线程读整张表，只在正在显示时刷新，否则标记过期，切换过去时再读。
+    /// 归档页要在主线程读整张表，只在正在显示时刷新，否则标记过期，切换过去时再读。
+    /// 专注这里只更新汇总；全部记录由正在显示它的界面在后台重新读取（见 `FocusStore.version`）。
     func refreshAll(except skipped: Page? = nil) {
         guard lifecycle != .stopped else { return }
         habitList.rollOverIfNeeded()
         if skipped != .tasks { taskList.refresh() }
         if skipped != .habits { habitList.refresh() }
-        // 任务页搜索时会显示「归档中还有 N 个匹配的任务」，也需要最新的归档。
-        if page == .archive || (page == .tasks && !taskList.searchText.isEmpty) { archive.refresh() } else { stalePages.insert(.archive) }
-        if page == .focus { focus.refresh() } else { focus.refreshSummary(); stalePages.insert(.focus) }
+        // 任务页搜索时会显示「归档中还有 N 个匹配的任务」，搜索页会列出归档的内容，也需要最新的归档。
+        if page == .archive || page == .search || (page == .tasks && !taskList.searchText.isEmpty) { archive.refresh() } else { stalePages.insert(.archive) }
+        if skipped != .focus { focus.refresh() }
         capture.refresh()
         profile.refresh()
         if page == .overview { overview.refresh() }
+        focusTimer.refreshPending()
         notifications?.scheduleDailySummary()
     }
 
@@ -331,7 +384,6 @@ final class AppModel {
         guard lifecycle != .stopped, stalePages.remove(target) != nil else { return }
         switch target {
         case .archive: archive.refresh()
-        case .focus: focus.refresh()
         default: break
         }
     }
@@ -344,10 +396,14 @@ final class AppModel {
     }
 
     /// 新建任务：在「今天」页时就地打开编辑器，其他页面先切到任务页。
+    /// 已经开着弹窗时不打开，否则会换掉正在编辑的内容。
     func newTask() {
-        if page != .today { page = .tasks }
-        taskList.editor = .init(draft: TaskDraft())
+        if go(to: page == .today ? .today : .tasks) { taskList.editor = .init(draft: TaskDraft()) }
     }
+
+    /// 快速添加和新建分类：与 `newTask()` 相同，已经开着弹窗时不打开。
+    func openQuickAdd() { if !hasOpenSheet() { showingQuickAdd = true } }
+    func openNewCategory() { if !hasOpenSheet() { showingNewCategory = true } }
 
     func stop() {
         guard lifecycle != .stopped else { return }

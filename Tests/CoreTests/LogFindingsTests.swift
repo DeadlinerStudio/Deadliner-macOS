@@ -3,16 +3,30 @@ import Shared
 import UserNotifications
 @testable import DeadlinerTestHost
 
-/// 内存中的系统通知中心：记录添加、删除和查询的次数。
+/// 内存中的系统通知中心：记录添加、删除和查询的次数，以及已弹出的提醒。
 final class FakeNotificationCenter: PendingNotificationCenter, @unchecked Sendable {
     private let lock = NSLock()
     private var requests: [String: UNNotificationRequest] = [:]
+    private var delivered: [String: UNNotificationRequest] = [:]
     private(set) var adds = 0
     private(set) var removes: [String] = []
     private(set) var queries = 0
 
     var identifiers: Set<String> { lock.withLock { Set(requests.keys) } }
+    var deliveredIdentifiers: Set<String> { lock.withLock { Set(delivered.keys) } }
     func request(_ id: String) -> UNNotificationRequest? { lock.withLock { requests[id] } }
+
+    /// 模拟到时间弹出：从待发送移到通知中心。
+    func deliver(_ id: String) {
+        lock.withLock { if let request = requests.removeValue(forKey: id) { delivered[id] = request } }
+    }
+
+    func deliveredRequests(_ completion: @escaping @Sendable ([UNNotificationRequest]) -> Void) {
+        nonisolated(unsafe) let snapshot = lock.withLock { Array(delivered.values) }
+        DispatchQueue.global().async { completion(snapshot) }
+    }
+
+    func removeDelivered(_ identifiers: [String]) { lock.withLock { identifiers.forEach { delivered[$0] = nil } } }
 
     func pendingRequests(_ completion: @escaping @Sendable ([UNNotificationRequest]) -> Void) {
         nonisolated(unsafe) let snapshot = lock.withLock { queries += 1; return Array(requests.values) }
@@ -50,25 +64,25 @@ final class NotificationSinkTests: XCTestCase {
     func testSamePlanIsNotAddedAgainAndOnlyChangesAreApplied() {
         let center = FakeNotificationCenter()
         let sink = UserNotificationSink(center: center, coalesceDelay: 0)
-        sink.replaceAll(with: [plan("a"), plan("b")])
+        sink.replaceAll(with: .init(reminders: [plan("a"), plan("b")]))
         settle(sink)
         XCTAssertEqual(center.adds, 2)
 
         // 内容和时间都没变：不重新添加，也不删除。
         let a = plan("a"), b = plan("b")
-        sink.replaceAll(with: [a, b])
+        sink.replaceAll(with: .init(reminders: [a, b]))
         settle(sink)
-        sink.replaceAll(with: [a, b])
+        sink.replaceAll(with: .init(reminders: [a, b]))
         settle(sink)
         XCTAssertLessThanOrEqual(center.adds, 4, "时间按秒比较，最多因为跨秒重加一次")
         let before = center.adds
-        sink.replaceAll(with: [a, b])
+        sink.replaceAll(with: .init(reminders: [a, b]))
         settle(sink)
         XCTAssertEqual(center.adds, before)
         XCTAssertTrue(center.removes.isEmpty)
 
         // 只改了一条：只添加这一条；去掉的一条被删除。
-        sink.replaceAll(with: [PlannedNotification(id: a.id, ownerUid: a.ownerUid, kind: a.kind, title: "改了标题", body: a.body, fireAt: a.fireAt)])
+        sink.replaceAll(with: .init(reminders: [PlannedNotification(id: a.id, ownerUid: a.ownerUid, kind: a.kind, title: "改了标题", body: a.body, fireAt: a.fireAt)]))
         settle(sink)
         XCTAssertEqual(center.adds, before + 1)
         XCTAssertEqual(center.removes, ["deadliner.b"])
@@ -78,7 +92,7 @@ final class NotificationSinkTests: XCTestCase {
     func testBurstOfPlansIsCoalescedAndTheLatestWins() {
         let center = FakeNotificationCenter()
         let sink = UserNotificationSink(center: center, coalesceDelay: 0.2)
-        for index in 0..<10 { sink.replaceAll(with: [plan("x\(index)")]) }
+        for index in 0..<10 { sink.replaceAll(with: .init(reminders: [plan("x\(index)")])) }
         settle(sink)
         XCTAssertEqual(center.queries, 1, "短时间内的多次重排只执行一次")
         XCTAssertEqual(center.identifiers, ["deadliner.x9"])
@@ -88,7 +102,7 @@ final class NotificationSinkTests: XCTestCase {
         let center = FakeNotificationCenter()
         center.add(UNNotificationRequest(identifier: DailySummary.identifier, content: UNMutableNotificationContent(), trigger: nil))
         let sink = UserNotificationSink(center: center, coalesceDelay: 0)
-        sink.replaceAll(with: [plan("old", hours: -1), plan("new")])
+        sink.replaceAll(with: .init(reminders: [plan("old", hours: -1), plan("new")]))
         settle(sink)
         XCTAssertEqual(center.identifiers, [DailySummary.identifier, "deadliner.new"])
         sink.removeAll()

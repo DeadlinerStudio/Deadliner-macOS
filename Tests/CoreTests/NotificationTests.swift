@@ -9,7 +9,7 @@ final class NotificationTests: XCTestCase {
         private let lock = NSLock()
         private var _items: [PlannedNotification] = []
         var items: [PlannedNotification] { lock.withLock { _items } }
-        func replaceAll(with notifications: [PlannedNotification]) { lock.withLock { _items = notifications } }
+        func replaceAll(with plan: NotificationPlan) { lock.withLock { _items = plan.reminders } }
         func removeAll() { lock.withLock { _items = [] } }
     }
 

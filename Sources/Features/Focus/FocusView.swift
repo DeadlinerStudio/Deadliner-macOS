@@ -1,123 +1,100 @@
 import SwiftUI
 
-/// 专注记录页：今天 / 本周 / 本月 / 累计 四个汇总块，下面按日期分组列出最近的专注。
-/// 在任务或习惯的编辑器中开始专注（计时窗）；这里可以调整记录的时长（只能改短）或删除记录，与 Android 专注管理一致。
+/// 专注页：今天 / 本周 / 本月 / 累计 四个汇总块与任务、习惯的比例，近 7 天每天的时长，时间投入排行，下面按日期列出全部专注记录。
+/// 点一条记录查看详情，在详情或右键菜单里可以调整时长（只能改短）或删除，与手机的专注管理一致。
 struct FocusView: View {
     let store: FocusStore
-    @State private var adjusting: FocusStore.Session?
-    @State private var pendingDelete: FocusStore.Session?
-    @State private var errorMessage: String?
+    @State private var allocation: FocusStore.Allocation?
+    @State private var history: FocusStore.History?
+    @State private var limit = FocusStore.pageSize
+    @State private var route: FocusRoute?
+    @Environment(\.focusTimer) private var timer
 
     var body: some View {
         FocusContent(
             today: store.today, thisWeek: store.thisWeek, thisMonth: store.thisMonth, allTime: store.allTime,
-            sessions: store.sessions,
-            onAdjust: { adjusting = $0 },
-            onDelete: { pendingDelete = $0 }
+            recentDays: store.recentDays, allocation: allocation, history: history, loadError: store.loadError,
+            onRetry: store.retry, onLoadMore: { limit = $0 },
+            onOpen: { route = $0 }
         )
         .topAtmosphere(Color(hex: 0x10B981))
         .navigationTitle("专注")
-        .navigationSubtitle("在任务或习惯中开始专注；右键记录可以调整时长或删除")
-        .onAppear { store.refresh() }
-        .sheet(item: $adjusting) { session in
-            FocusAdjustSheet(session: session) { seconds in
-                adjusting = nil
-                store.adjust(session.id, seconds: seconds) { errorMessage = $0 }
-            } onCancel: {
-                adjusting = nil
-            }
+        .navigationSubtitle("点一条记录可以查看详情、调整时长或删除")
+        .toolbar { if let timer { ToolbarItem { FocusStartButton(timer: timer) } } }
+        .task(id: store.version) {
+            if let latest = await store.allocation(), !_Concurrency.Task.isCancelled { allocation = latest }
         }
-        .confirmationDialog("删除这条专注记录？", isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }),
-                            presenting: pendingDelete) { session in
-            Button("删除", role: .destructive) { store.delete(session.id) { errorMessage = $0 } }
-        } message: { session in
-            Text("「\(session.title.isEmpty ? String(localized: "未命名") : session.title)」\(FocusTexts.duration(session.durationSeconds))。删除会同步到其他设备。")
+        .task(id: FocusHistoryRequest(version: store.version, limit: limit)) {
+            if let latest = await store.history(limit: limit), !_Concurrency.Task.isCancelled { history = latest }
         }
-        .alert("操作失败", isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) {
-            Button("好", role: .cancel) {}
-        } message: {
-            Text(errorMessage ?? "")
-        }
+        .focusSheets($route)
     }
 }
 
-/// 调整专注时长：只能在 1 分钟到原时长之间（Core 的规则）。
-private struct FocusAdjustSheet: View {
-    let session: FocusStore.Session
-    var onSave: (Int) -> Void
-    var onCancel: () -> Void
-    @State private var minutes: Int
-
-    init(session: FocusStore.Session, onSave: @escaping (Int) -> Void, onCancel: @escaping () -> Void) {
-        self.session = session
-        self.onSave = onSave
-        self.onCancel = onCancel
-        _minutes = State(initialValue: max(1, session.durationSeconds / 60))
-    }
-
-    private var maxMinutes: Int { max(1, session.durationSeconds / 60) }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("调整专注时长").font(.headline)
-            Text(verbatim: session.title.isEmpty ? String(localized: "未命名") : session.title).foregroundStyle(.secondary)
-            Stepper(value: $minutes, in: 1...maxMinutes) {
-                Text("\(minutes) 分钟").font(.title3.monospacedDigit())
-            }
-            Text("原时长 \(FocusTexts.duration(session.durationSeconds))；只能改短。")
-                .font(.caption).foregroundStyle(.secondary)
-            HStack {
-                Spacer()
-                Button("取消", role: .cancel, action: onCancel).keyboardShortcut(.cancelAction)
-                Button("保存") { onSave(minutes * 60) }
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(minutes * 60 >= session.durationSeconds)
-            }
-        }
-        .padding(20)
-        .frame(width: 320)
-    }
-}
-
+/// 不依赖 Core 的页面主体，便于截图测试。
+/// 系统的分组表单会一次建好所有行，几百条记录就会卡住界面，所以用惰性列表加同样外观的分组块。
 struct FocusContent: View {
     let today: FocusStore.Summary
     let thisWeek: FocusStore.Summary
     let thisMonth: FocusStore.Summary
     let allTime: FocusStore.Summary
-    let sessions: [FocusStore.Session]
-    var onAdjust: ((FocusStore.Session) -> Void)?
-    var onDelete: ((FocusStore.Session) -> Void)?
+    var recentDays: [OverviewStore.FocusPoint] = []
+    let allocation: FocusStore.Allocation?
+    let history: FocusStore.History?
+    var loadError: String?
+    var onRetry: () -> Void = {}
+    var onLoadMore: (Int) -> Void = { _ in }
+    var onOpen: (FocusRoute) -> Void = { _ in }
     @Environment(\.palette) private var t
 
     var body: some View {
-        Form {
-            Section {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 160), spacing: 10)], spacing: 10) {
-                    tile(String(localized: "今天"), today, tint: t.primary)
-                    tile(String(localized: "本周"), thisWeek, tint: Color(hex: 0x10B981), days: FocusTexts.elapsedDays(in: .weekOfYear))
-                    tile(String(localized: "本月"), thisMonth, tint: Color(hex: 0xF59E0B), days: FocusTexts.elapsedDays(in: .month))
-                    tile(String(localized: "累计"), allTime, tint: Color(hex: 0x8B5CF6))
-                }
-                .padding(.vertical, 4)
-            }
-            if sessions.isEmpty {
-                Section {
-                    Label("还没有专注记录", systemImage: "timer")
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 24)
-                }
-            } else {
-                ForEach(groups, id: \.title) { group in
-                    Section(group.title) {
-                        ForEach(group.sessions) { session in row(session) }
+        ScrollView {
+            // 只有记录列表是惰性的：上面几块很高，放在一起会让系统把没建好的行也估得很高，滚动条不准。
+            VStack(alignment: .leading, spacing: 0) {
+                FocusBlock {
+                    VStack(spacing: 12) {
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 160), spacing: 10)], spacing: 10) {
+                            tile(String(localized: "今天"), today, tint: t.primary)
+                            tile(String(localized: "本周"), thisWeek, tint: Color(hex: 0x10B981), days: FocusTexts.elapsedDays(in: .weekOfYear))
+                            tile(String(localized: "本月"), thisMonth, tint: Color(hex: 0xF59E0B), days: FocusTexts.elapsedDays(in: .month))
+                            tile(String(localized: "累计"), allTime, tint: Color(hex: 0x8B5CF6))
+                        }
+                        if allTime.totalSeconds > 0 { FocusSplitRow(summary: allTime) }
                     }
+                    .padding(.horizontal, FocusBlockLayout.inset)
+                    .padding(.vertical, 12)
+                }
+                .padding(.bottom, FocusBlockLayout.spacing)
+                if recentDays.contains(where: { $0.seconds > 0 }) {
+                    recentChart.padding(.bottom, FocusBlockLayout.spacing)
+                }
+                if let allocation, allocation.totalSeconds > 0 {
+                    FocusAllocationBlock(allocation: allocation, onOpen: onOpen)
+                        .padding(.bottom, FocusBlockLayout.spacing)
+                }
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    FocusHistoryList(history: history, loadError: loadError, onRetry: onRetry, onLoadMore: onLoadMore, onOpen: onOpen)
                 }
             }
+            .readableWidth(720)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 20)
         }
-        .formStyle(.grouped)
-        .scrollContentBackground(.hidden)
-        .readableWidth(860)
+    }
+
+    /// 近 7 天每天的专注时长；悬停某一天能看到任务和习惯各多少。
+    private var recentChart: some View {
+        let total = recentDays.reduce(0) { $0 + $1.seconds }
+        return FocusBlock(title: OverviewFocusSpan.days.title) {
+            Text("\(OverviewFocusSpan.days.subtitle) · 合计 \(FocusTexts.duration(total)) · 日均 \(FocusTexts.duration(OverviewFocusSpan.days.dailyAverage(recentDays)))")
+                .font(.callout).foregroundStyle(t.onSurfaceVariant)
+                .multilineTextAlignment(.trailing)
+        } content: {
+            OverviewFocusTrendChart(points: recentDays, span: .days)
+                .frame(height: 150)
+                .padding(.horizontal, FocusBlockLayout.inset + 4)
+                .padding(.vertical, 14)
+        }
     }
 
     /// 四块的行数固定，高度一致：标题、总时长、专注次数一行、平均一行。
@@ -144,60 +121,6 @@ struct FocusContent: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 18)
         .background(t.groupBg, in: RoundedRectangle(cornerRadius: MiuixRadius.group, style: .continuous))
-    }
-
-    private func row(_ session: FocusStore.Session) -> some View {
-        LabeledContent {
-            VStack(alignment: .trailing, spacing: 2) {
-                Text(FocusTexts.duration(session.durationSeconds))
-                    .font(.callout.weight(.semibold))
-                    .foregroundStyle(.primary)
-                Text([FocusTexts.timeRange(session), session.isCountdown ? String(localized: "倒计时") : String(localized: "正计时"), FocusTexts.completion(session.completionKind)]
-                        .compactMap { $0 }.joined(separator: " · "))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-        } label: {
-            Label {
-                HStack(spacing: 6) {
-                    Text(session.title.isEmpty ? String(localized: "（未命名）") : session.title).lineLimit(1)
-                    // 超前、提前完成的任务加一个与卡片同色的标签。
-                    if let timing = session.timing, timing == .ahead || timing == .early {
-                        let color = timing.status.solid(t)
-                        Text(timing.title)
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(color)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 1)
-                            .background(color.opacity(0.15), in: Capsule())
-                    }
-                }
-            } icon: {
-                Image(systemName: session.isHabit ? "target" : "checklist")
-                    .foregroundStyle(session.isHabit ? Color(hex: 0x10B981) : t.primary)
-            }
-        }
-        .padding(.vertical, 2)
-        .contextMenu {
-            if let onAdjust, let onDelete {
-                Button("调整时长…", systemImage: "timer") { onAdjust(session) }
-                    .disabled(session.durationSeconds < 120)
-                Button("删除", systemImage: "trash", role: .destructive) { onDelete(session) }
-            }
-        }
-    }
-
-    private var groups: [(title: String, sessions: [FocusStore.Session])] {
-        var result: [(title: String, sessions: [FocusStore.Session])] = []
-        for session in sessions {
-            let title = session.startedAt.map(FocusTexts.dayTitle) ?? String(localized: "未知日期")
-            if result.last?.title == title {
-                result[result.count - 1].sessions.append(session)
-            } else {
-                result.append((title, [session]))
-            }
-        }
-        return result
     }
 }
 
@@ -245,11 +168,36 @@ enum FocusTexts {
         return "\(minutes)m"
     }
 
+    /// 纵轴刻度（分钟），从 0 开始，最后一个不小于最大值。
+    static func axisMinutes(max seconds: Int) -> [Double] {
+        let top = Double(seconds) / 60
+        let step = [1, 5, 10, 15, 30, 60, 120, 240, 360, 720].first { top <= $0 * 4 } ?? (top / 4 / 1440).rounded(.up) * 1440
+        return Array(stride(from: 0, through: Swift.max(1, (top / step).rounded(.up)) * step, by: step))
+    }
+
     static func duration(_ seconds: Int) -> String {
         let minutes = seconds / 60
         if minutes >= 60 { return minutes % 60 == 0 ? String(localized: "\(minutes / 60)小时") : String(localized: "\(minutes / 60)小时\(minutes % 60)分") }
         if minutes > 0 { return String(localized: "\(minutes)分钟") }
         return String(localized: "\(seconds)秒")
+    }
+
+    /// 精确到秒，例如「1小时5分9秒」。
+    static func exact(_ seconds: Int) -> String {
+        let (h, m, s) = (seconds / 3600, seconds % 3600 / 60, seconds % 60)
+        if h > 0 { return String(localized: "\(h)小时\(m)分\(s)秒") }
+        return m > 0 ? String(localized: "\(m)分\(s)秒") : duration(s)
+    }
+
+    /// 占比；有投入但不到 1% 时不写成 0%。
+    static func share(_ seconds: Int, of total: Int) -> String {
+        let percent = total > 0 ? Int((Double(seconds) / Double(total) * 100).rounded()) : 0
+        return percent == 0 && seconds > 0 ? "<1%" : "\(percent)%"
+    }
+
+    /// 时长或占比后面加上专注次数，例如「1小时25分 · 3 次」。
+    static func counted(_ text: String, _ count: Int) -> String {
+        count == 1 ? String(localized: "\(text) · 1 次") : String(localized: "\(text) · \(count) 次")
     }
 
     static func timeRange(_ session: FocusStore.Session) -> String? {
@@ -259,6 +207,9 @@ enum FocusTexts {
         guard let end = session.endedAt else { return formatter.string(from: start) }
         return "\(formatter.string(from: start))–\(formatter.string(from: end))"
     }
+
+    /// 记录的日期标题；`raw` 是 Core 给出的本地日期（`yyyy-MM-dd`）。
+    static func dayTitle(_ raw: String) -> String { HabitDates.date(raw).map(dayTitle) ?? raw }
 
     static func dayTitle(_ date: Date) -> String {
         let calendar = Calendar.current
@@ -277,6 +228,43 @@ enum FocusTexts {
         case "FOCUS_AND_HABIT_RECORDED": String(localized: "记录了习惯")
         case "COUNTDOWN_ELAPSED": String(localized: "倒计时结束")
         default: nil
+        }
+    }
+
+    /// 详情里的结束原因。
+    static func endReason(_ session: FocusStore.Session) -> String {
+        switch session.completionKind {
+        case "FOCUS_AND_TASK_COMPLETED": String(localized: "结束时完成了任务")
+        case "FOCUS_AND_HABIT_RECORDED": String(localized: "结束时打了卡")
+        case "COUNTDOWN_ELAPSED": String(localized: "倒计时结束")
+        case "FOCUS_AND_TASK_CHANGED", "TASK_BECAME_INACTIVE": String(localized: "任务状态改变，计时随之结束")
+        case "HABIT_BECAME_INACTIVE": String(localized: "习惯状态改变，计时随之结束")
+        default: String(localized: "手动结束")
+        }
+    }
+}
+
+extension FocusStore.Session {
+    var displayTitle: String { title.isEmpty ? String(localized: "（未命名）") : title }
+}
+
+extension FocusStore.TargetStatus {
+    var title: String {
+        switch self {
+        case .active: String(localized: "进行中")
+        case .completed: String(localized: "已完成")
+        case .archived: String(localized: "已归档")
+        case .abandoned: String(localized: "已放弃")
+        case .deleted: String(localized: "已删除")
+        }
+    }
+
+    func color(_ t: DeadlinerPalette) -> Color {
+        switch self {
+        case .active: IndicatorStatus.undergo.solid(t)
+        case .completed: IndicatorStatus.completed.solid(t)
+        case .abandoned: IndicatorStatus.abandoned.solid(t)
+        case .archived, .deleted: t.onSurfaceVariant
         }
     }
 }

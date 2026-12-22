@@ -58,11 +58,14 @@ final class TaskListFeatureTests: XCTestCase {
         while store.tasks.count < 2 && Date() < deadline { try await _Concurrency.Task.sleep(nanoseconds: 20_000_000) }
 
         XCTAssertEqual(store.visibleTasks.count, 2)
-        store.categoryFilter = category
+        store.categoryFilter = CategoryFilter(selected: [category])
         XCTAssertEqual(store.visibleTasks.map(\.title), ["示例甲"])
-        store.categoryFilter = TaskListStore.uncategorized
+        store.categoryFilter = CategoryFilter(selected: [CategoryFilter.uncategorized])
         XCTAssertEqual(store.visibleTasks.map(\.title), ["示例乙"])
-        store.categoryFilter = nil
+        store.categoryFilter = CategoryFilter(selected: [category, CategoryFilter.uncategorized])
+        XCTAssertEqual(store.visibleTasks.count, 2, "可以同时选多个")
+        store.clearFilters()
+        XCTAssertFalse(store.isFiltered)
         store.searchText = "乙"
         XCTAssertEqual(store.visibleTasks.map(\.title), ["示例乙"])
     }

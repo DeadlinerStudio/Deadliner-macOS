@@ -467,9 +467,10 @@ struct TodayWeekStrip: View {
 struct TodayIdeasCard: View {
     let ideas: [CaptureStore.Idea]
     let now: Date
+    /// 与灵感页共用的草稿。
+    @Binding var text: String
     var onAdd: (String) -> Void
     var onOpen: (() -> Void)?
-    @State private var text = ""
     @Environment(\.palette) private var t
 
     static let shown = 3
@@ -508,8 +509,10 @@ struct TodayIdeasCard: View {
             Image(systemName: "lightbulb")
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(Self.tint)
-            TextField("记下一个想法，按回车保存", text: $text)
+            // 在别处写的草稿可能有好几行，单行输入框会显示不全。
+            TextField("记下一个想法，按回车保存", text: $text, axis: .vertical)
                 .textFieldStyle(.plain)
+                .lineLimit(1...5)
                 .font(.system(size: 14))
                 .onSubmit(add)
             if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -522,7 +525,8 @@ struct TodayIdeasCard: View {
             }
         }
         .padding(.horizontal, MiuixCard.padX)
-        .frame(height: 48)
+        .padding(.vertical, 12)
+        .frame(minHeight: 48)
         .miuixCardBackground(Self.tint, palette: t, opacity: 0.08)
     }
 
@@ -597,6 +601,8 @@ struct TodayLifiBrief: Equatable {
     var reply: String
     /// Lifi 提出的任务、习惯条数（在对话窗口里添加）。
     var proposals: Int
+    /// 用户停止了这一轮，或回答时应用退出了。
+    var stopped = false
     var date: Date?
 }
 
@@ -743,8 +749,8 @@ struct TodayLifiCard: View {
                 .padding(.top, 2)
             }
         case .done:
-            if brief.reply.isEmpty && brief.proposals == 0 {
-                Text("Lifi 这次没有给出建议。")
+            if brief.stopped || (brief.reply.isEmpty && brief.proposals == 0) {
+                Text(brief.stopped ? "已停止" : "Lifi 这次没有给出建议。")
                     .font(.callout)
                     .foregroundStyle(t.onSurfaceVariant)
             }

@@ -1,10 +1,14 @@
 import SwiftUI
 
 /// Lifi AI 对话窗口（⌘L）：和 Deadliner 聊聊接下来要做什么，让它安排任务、建立习惯或回答关于任务的问题。
+/// 对话会保存，以前的对话在工具栏「对话历史」里查看。
 struct LifiAssistantView: View {
     @Bindable var store: LifiAssistantStore
     var openSettings: () -> Void
-    @State private var input = ""
+    @State private var showsHistory = false
+    @State private var viewingId: UUID?
+    @State private var pendingDelete: LifiConversation?
+    @State private var confirmClear = false
     @FocusState private var inputFocused: Bool
     @Environment(\.palette) private var t
 
@@ -12,37 +16,48 @@ struct LifiAssistantView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            ScrollViewReader { proxy in
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 10) {
-                        if store.messages.isEmpty { welcome }
-                        ForEach(store.messages) { message in
-                            row(message).id(message.id)
-                        }
-                        if let status = store.status, store.isRunning {
-                            HStack(spacing: 8) {
-                                ProgressView().controlSize(.small)
-                                Text(status).font(.callout).foregroundStyle(.secondary)
-                            }
-                            .id("status")
-                        }
-                    }
-                    .padding(16)
-                }
-                .onChange(of: store.messages.count) {
-                    withAnimation { proxy.scrollTo(store.messages.last?.id, anchor: .bottom) }
-                }
+            if let viewing = store.history.first(where: { $0.id == viewingId }) {
+                LifiHistoryDetail(conversation: viewing, delete: { pendingDelete = viewing }, close: { viewingId = nil })
+            } else {
+                LifiTranscript(messages: store.messages, store: store) { welcome }
+                Divider()
+                composer
             }
-            Divider()
-            composer
         }
         .frame(minWidth: 420, idealWidth: 480, minHeight: 480, idealHeight: 640)
         .background(t.pageBg)
         .toolbar {
             ToolbarItem {
-                Button("新对话", systemImage: "square.and.pencil") { store.reset() }
-                    .help("清空对话，开始新的会话（记忆保留）")
+                Button("对话历史", systemImage: "clock.arrow.circlepath") { showsHistory.toggle() }
+                    .help("查看以前的对话")
+                    .popover(isPresented: $showsHistory, arrowEdge: .bottom) {
+                        LifiHistoryList(history: store.history,
+                                        open: { viewingId = $0.id; showsHistory = false },
+                                        delete: { pendingDelete = $0; showsHistory = false },
+                                        clear: { confirmClear = true; showsHistory = false })
+                    }
             }
+            ToolbarItem {
+                Button("新对话", systemImage: "square.and.pencil") {
+                    store.reset()
+                    viewingId = nil
+                    inputFocused = true
+                }
+                .help("开始新的对话，当前这段存进对话历史（记忆保留）")
+            }
+        }
+        .confirmationDialog("删除这段对话？", isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }),
+                            titleVisibility: .visible, presenting: pendingDelete) { conversation in
+            Button("删除", role: .destructive) { store.deleteHistory(conversation.id) }
+            Button("取消", role: .cancel) {}
+        } message: { conversation in
+            Text("「\(conversation.title)」会从对话历史中删除，不能恢复。对话里添加过的任务和习惯不受影响。")
+        }
+        .confirmationDialog("清空全部对话历史？", isPresented: $confirmClear, titleVisibility: .visible) {
+            Button("清空", role: .destructive) { store.clearHistory() }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("\(store.history.count) 段历史对话会被删除，不能恢复。当前对话和添加过的任务、习惯不受影响。")
         }
         .onAppear { inputFocused = true }
     }
@@ -69,10 +84,11 @@ struct LifiAssistantView: View {
 
     private var composer: some View {
         HStack(alignment: .bottom, spacing: 8) {
-            TextField("和 Deadliner 聊聊你接下来想做什么", text: $input, axis: .vertical)
+            TextField("和 Deadliner 聊聊你接下来想做什么", text: $store.draft, axis: .vertical)
                 .textFieldStyle(.plain)
                 .lineLimit(1...5)
                 .focused($inputFocused)
+                .background(DraftCursor(focused: inputFocused))
                 .onSubmit(send)
                 .padding(10)
                 .background(t.fieldBg, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
@@ -85,8 +101,8 @@ struct LifiAssistantView: View {
                     .labelStyle(.iconOnly)
                     .font(.title2)
                     .buttonStyle(.plain)
-                    .foregroundStyle(input.trimmingCharacters(in: .whitespaces).isEmpty ? Color.secondary : t.primary)
-                    .disabled(input.trimmingCharacters(in: .whitespaces).isEmpty)
+                    .foregroundStyle(store.draft.trimmingCharacters(in: .whitespaces).isEmpty ? Color.secondary : t.primary)
+                    .disabled(store.draft.trimmingCharacters(in: .whitespaces).isEmpty)
                     .keyboardShortcut(.return, modifiers: [.command])
                     .help("发送（⌘↩）")
             }
@@ -95,101 +111,24 @@ struct LifiAssistantView: View {
     }
 
     private func send() {
-        if store.send(input) { input = "" }
-    }
-
-    @ViewBuilder
-    private func row(_ message: LifiAssistantStore.Message) -> some View {
-        switch message.kind {
-        case .user(let text):
-            HStack {
-                Spacer(minLength: 60)
-                Text(text)
-                    .textSelection(.enabled)
-                    .padding(.horizontal, 12).padding(.vertical, 8)
-                    .background(t.primary.opacity(0.15), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            }
-        case .assistant(let text):
-            Text(LocalizedStringKey(text))
-                .textSelection(.enabled)
-                .padding(.horizontal, 12).padding(.vertical, 8)
-                .background(t.cardBase, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .frame(maxWidth: .infinity, alignment: .leading)
-        case .notice(let text):
-            Label(text, systemImage: "info.circle").font(.caption).foregroundStyle(.secondary)
-        case .error(let text):
-            Label(text, systemImage: "exclamationmark.triangle.fill").font(.callout).foregroundStyle(t.error)
-        case .approval(let id, let title, let detail, let resolved):
-            VStack(alignment: .leading, spacing: 8) {
-                Text(title).font(.headline)
-                if !detail.isEmpty { Text(detail).font(.callout).foregroundStyle(.secondary) }
-                if let resolved {
-                    Text(resolved).font(.caption).foregroundStyle(.secondary)
-                } else {
-                    HStack {
-                        Button("允许一次") { store.resolve(id, .once) }.buttonStyle(.borderedProminent)
-                        if store.isReadApproval(id) {
-                            Button("记住本会话") { store.resolve(id, .session) }
-                            Button("永久开启") { store.resolve(id, .always) }
-                        }
-                        Button("拒绝", role: .cancel) { store.resolve(id, .deny) }
-                    }
-                }
-            }
-            .padding(12)
-            .background(t.cardBase, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        case .tasks(let proposals):
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Text(proposals.count > 1 ? "批量任务：共 \(proposals.count) 条" : "任务").font(.headline)
-                    Spacer()
-                    if proposals.count > 1, proposals.contains(where: { $0.addedId == nil }) {
-                        Button("全部添加") { store.addAllTasks(message: message.id) }
-                    }
-                }
-                ForEach(proposals) { proposal in
-                    HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(proposal.draft.title)
-                            Text(proposal.draft.dueAt.map { String(localized: "截止：") + $0.formatted(.dateTime.month().day().weekday(.abbreviated).hour().minute()) } ?? String(localized: "未设置截止时间"))
-                                .font(.caption).foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        Button(proposal.addedId == nil ? "添加" : "撤回") { store.toggleTask(message: message.id, proposal: proposal.id) }
-                    }
-                }
-            }
-            .padding(12)
-            .background(t.cardBase, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        case .habits(let proposals):
-            VStack(alignment: .leading, spacing: 8) {
-                Text(proposals.count > 1 ? "批量习惯：共 \(proposals.count) 条" : "习惯").font(.headline)
-                ForEach(proposals) { proposal in
-                    HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(proposal.draft.name)
-                            Text(Self.habitSummary(proposal.draft)).font(.caption).foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        Button(proposal.addedId == nil ? "建立" : "撤回") { store.toggleHabit(message: message.id, proposal: proposal.id) }
-                    }
-                }
-            }
-            .padding(12)
-            .background(t.cardBase, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        }
+        if store.send(store.draft) { store.draft = "" }
     }
 
     /// 确认添加前的摘要：目标、单位、哪几天、起止日期和提醒都要写出来，与将要保存的内容一致。
     static func habitSummary(_ draft: HabitDraft) -> String {
         let window = switch draft.goalWindow {
-        case .scheduledDay: String(localized: "每个执行日")
+        case .scheduledDay: String(localized: "每个打卡日")
         case .week: String(localized: "每周")
         case .month: String(localized: "每月")
         case .lifetime: String(localized: "累计")
         }
         let unit = draft.trackingMode == .quantity ? draft.unit.trimmingCharacters(in: .whitespaces) : ""
-        var text = unit.isEmpty ? String(localized: "\(window) \(draft.targetCount) 次") : "\(window) \(draft.targetCount) \(unit)"
+        var text = !unit.isEmpty ? "\(window) \(draft.targetCount) \(unit)"
+            : draft.targetCount == 1 ? String(localized: "\(window) 1 次") : String(localized: "\(window) \(draft.targetCount) 次")
+        if draft.trackingMode == .quantity, draft.defaultIncrement != 1 {
+            let amount = unit.isEmpty ? String(draft.defaultIncrement) : "\(draft.defaultIncrement) \(unit)"
+            text += String(localized: " · 每次记录 \(amount)")
+        }
         func day(_ date: Date) -> String { date.formatted(.dateTime.year().month().day()) }
         switch draft.scheduleKind {
         case .weeklyDays: if draft.weekdaysMask != 0b111_1111 { text += " · " + HabitTexts.schedule(.weeklyDays, mask: draft.weekdaysMask) }

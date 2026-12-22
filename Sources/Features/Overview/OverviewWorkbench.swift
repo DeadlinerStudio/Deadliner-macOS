@@ -242,8 +242,9 @@ struct OverviewWorkbench: View {
             if let error = store.errorMessage { OverviewError(message: error, retry: refresh) }
             else {
                 OverviewRecentTimingChart(days: store.daily, timings: store.dayTimings)
-                Button("展开趋势分析") { tab = .trends }
             }
+            OverviewRecentFocus(points: store.focus.daily)
+            Button("展开趋势分析") { tab = .trends }
         }
     }
 
@@ -464,19 +465,30 @@ struct OverviewTrendWorkspace: View {
             }
         }
         if let error = store.errorMessage { OverviewError(message: error) { store.refresh() } }
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), alignment: .top), count: min(columns, 2)), spacing: 18) {
         ForEach(order) { card in
             switch card {
             case .annual:
                 if store.annualLoading { ProgressView("加载年度贡献…") }
                 else if let error = store.annualError { OverviewError(message: error) { store.refresh() } }
                 else { OverviewHeatmapCard(days: store.annual, focus: store.annualFocus) }
-            case .daily: OverviewDailyCard(days: store.daily)
-            case .monthly: OverviewMonthlyCard(months: store.monthly, timings: store.monthTimings)
+            // 任务图旁边是同一范围的专注图，排序时一起移动。
+            case .daily:
+                OverviewRow(columns: columns) {
+                    OverviewDailyCard(days: store.daily).frame(maxWidth: .infinity)
+                    OverviewFocusTrendCard(points: store.focus.daily, span: .days).frame(maxWidth: .infinity)
+                }
+            case .monthly:
+                OverviewRow(columns: columns) {
+                    OverviewMonthlyCard(months: store.monthly, timings: store.monthTimings).frame(maxWidth: .infinity)
+                    OverviewFocusTrendCard(points: store.focus.monthly, span: .months).frame(maxWidth: .infinity)
+                }
             case .focus: OverviewFocusBarsCard(points: store.focusLast30?.daily ?? [], subtitle: String(localized: "近 30 天"), unit: .day)
-            case .weekly: OverviewWeeklyCard(weeks: store.weekly)
+            case .weekly:
+                OverviewRow(columns: columns) {
+                    OverviewWeeklyCard(weeks: store.weekly).frame(maxWidth: .infinity)
+                    OverviewFocusTrendCard(points: store.focus.rollingWeekly, span: .weeks).frame(maxWidth: .infinity)
+                }
             }
-        }
         }
     }
 }

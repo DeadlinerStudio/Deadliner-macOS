@@ -35,7 +35,7 @@ struct OverviewPeriodCard: View {
                 VStack(spacing: 12) {
                     ForEach(periods) { item in
                         HStack(spacing: 12) {
-                            Text(item.period.title).font(.callout).frame(width: 36, alignment: .leading)
+                            periodColumn.overlay(alignment: .leading) { Text(item.period.title).font(.callout).fixedSize() }
                             GeometryReader { proxy in
                                 ZStack(alignment: .leading) {
                                     Capsule().fill(t.onSurface.opacity(0.06))
@@ -51,6 +51,13 @@ struct OverviewPeriodCard: View {
                 }
             }
         }
+    }
+
+    /// 时段列：按最宽的时段名定宽（中文两个字，英文 Afternoon），各行的条才能对齐。
+    private var periodColumn: some View {
+        ZStack { ForEach(periods) { Text($0.period.title).font(.callout).fixedSize() } }
+            .hidden()
+            .frame(minWidth: 36)
     }
 }
 

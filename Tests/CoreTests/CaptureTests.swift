@@ -54,8 +54,8 @@ final class CaptureTests: XCTestCase {
     func testOrganizeAsTaskPersistsBeforeConsumingAndNeedsNoAnimationCallback() throws {
         for count in [1, 2] {
             let ids = try (1...count).map { try XCTUnwrap(store.create("capture \($0)\nnotes")) }
-            let request = try XCTUnwrap(store.merge(Set(ids)))
-            let fields = CaptureStore.titleAndNote(request.text)
+            let ideas = store.latest(Set(ids))
+            let fields = CaptureStore.titleAndNote(CaptureStore.mergedText(ideas))
             let draft = TaskDraft(title: fields.title, note: fields.note)
             let db = container.database
             let before = db.tasks.list().count
@@ -64,7 +64,7 @@ final class CaptureTests: XCTestCase {
                                          draft: draft, onSaved: {
                 saved += 1
                 XCTAssertEqual(db.tasks.list().count, before + 1)
-                self.store.markConsumed(request.id)
+                self.store.markConsumed(ideas)
             }) {}
             try editor.saveDraft(draft)
             XCTAssertEqual(saved, 1)
@@ -169,6 +169,38 @@ final class CaptureTests: XCTestCase {
         XCTAssertTrue(store.items.isEmpty)
     }
 
+    /// 系统让输入框获得焦点时会全选文字，这时一打字就把草稿整段替换了。
+    func testQuickCapturePanelOpensWithTheCursorAfterTheDraft() throws {
+        store.draft = "写了一半的草稿"
+        let others = Set(NSApp.windows.map(ObjectIdentifier.init))
+        let quick = QuickCapturePanel()
+        quick.show(store: store)
+        let panel = try XCTUnwrap(NSApp.windows.first { $0 is NSPanel && !others.contains(ObjectIdentifier($0)) })
+        defer { panel.close() }
+        func settle() { RunLoop.main.run(until: Date().addingTimeInterval(0.3)) }
+        settle()
+        let editor = try XCTUnwrap(panel.firstResponder as? NSTextView)
+        XCTAssertEqual(editor.selectedRange(), NSRange(location: 7, length: 0))
+        editor.insertText("，", replacementRange: editor.selectedRange())
+        XCTAssertEqual(store.draft, "写了一半的草稿，")
+
+        // 已经开着时再按一次快捷键，光标留在原处。
+        editor.setSelectedRange(NSRange(location: 3, length: 0))
+        quick.show(store: store)
+        settle()
+        XCTAssertEqual((panel.firstResponder as? NSTextView)?.selectedRange(), NSRange(location: 3, length: 0))
+
+        // 关掉以后在别处改了草稿，再打开时也不全选。
+        panel.close()
+        store.draft = "在灵感页接着写完了这一条"
+        settle()
+        quick.show(store: store)
+        settle()
+        let reopened = try XCTUnwrap(panel.firstResponder as? NSTextView)
+        XCTAssertEqual(reopened.string, store.draft)
+        XCTAssertEqual(reopened.selectedRange().length, 0)
+    }
+
     func testRenderOrganizedIdeas() throws {
         let id = try XCTUnwrap(store.create("QA Idea 1219\nMeeting notes · 整理书单"))
         XCTAssertTrue(store.markConsumed(id))
@@ -209,6 +241,7 @@ final class CaptureTests: XCTestCase {
             let hosting = NSHostingView(rootView: view.deadlinerTheme().background(Color(nsColor: .windowBackgroundColor)).environment(\.colorScheme, scheme))
             hosting.frame = NSRect(origin: .zero, size: size)
             let window = NSWindow(contentRect: hosting.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+            window.animationBehavior = .none
             window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
             window.backgroundColor = .windowBackgroundColor
             window.contentView = hosting

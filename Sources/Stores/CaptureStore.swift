@@ -17,6 +17,9 @@ final class CaptureStore {
 
     private(set) var items: [Idea] = []
     var searchText = ""
+    /// 还没保存的文字。灵感页、「今天」页和「记灵感」小窗写的是同一份：换个地方可以接着写，
+    /// 切换页面或关掉小窗都不会丢，在任何一处保存后才清空。
+    var draft = ""
 
     /// 与 Core `CaptureViewModel` 相同的合并分隔符。
     static let mergeSeparator = "\n\n---\n\n"
@@ -54,6 +57,14 @@ final class CaptureStore {
                                                    updatedAt: now, isConsumed: false, isDeleted: false))
         changed()
         return uid
+    }
+
+    /// 保存草稿。只有空白时不保存，也不清掉。
+    @discardableResult
+    func saveDraft() -> Bool {
+        guard create(draft) != nil else { return false }
+        draft = ""
+        return true
     }
 
     /// 编辑窗口打开后如果另一端也改过正文，留给用户决定是否另存，不覆盖任一版本。
@@ -104,6 +115,12 @@ final class CaptureStore {
         }
     }
 
+    /// 一起整理的几条灵感：都标记为已整理。期间改过正文的保留在列表里，并返回 false。
+    @discardableResult
+    func markConsumed(_ ideas: [Idea]) -> Bool {
+        writes.perform { [self] in ideas.map { markConsumed($0.id, expectedText: $0.text) }.allSatisfy { $0 } }
+    }
+
     /// 仅在用户打开历史列表时读取。已整理不等于转化失败，不自动还原或重新创建任务。
     func organizedIdeas() -> [Idea] {
         database.captures.list().filter { $0.isConsumed && !$0.isDeleted }
@@ -129,15 +146,25 @@ final class CaptureStore {
         }
     }
 
+    /// 取回选中灵感的最新内容，按创建时间排列，忽略已删除和已整理的。列表可能早于其他窗口或同步写入。
+    func latest(_ ids: Set<String>) -> [Idea] {
+        refresh()
+        return items.filter { ids.contains($0.id) }.sorted { ($0.createdAt ?? .distantPast) < ($1.createdAt ?? .distantPast) }
+    }
+
+    /// 合并后的文字。只有一条时就是它的原文。
+    static func mergedText(_ ideas: [Idea]) -> String {
+        ideas.count == 1 ? ideas[0].text
+            : ideas.map { $0.text.trimmingCharacters(in: .whitespacesAndNewlines) }.joined(separator: mergeSeparator)
+    }
+
     /// 合并选中的灵感，返回新灵感的 ID 和文字。只选一条时不合并，直接返回它。
     func merge(_ ids: Set<String>) -> (id: String, text: String)? {
         writes.perform { [self] in
-            // 列表可能早于其他窗口或同步写入。合并前取回最新正文，忽略已删除和已整理项。
-            refresh()
-            let selected = items.filter { ids.contains($0.id) }.sorted { ($0.createdAt ?? .distantPast) < ($1.createdAt ?? .distantPast) }
+            let selected = latest(ids)
             guard let first = selected.first else { return nil }
             if selected.count == 1 { return (first.id, first.text) }
-            let text = selected.map { $0.text.trimmingCharacters(in: .whitespacesAndNewlines) }.joined(separator: Self.mergeSeparator)
+            let text = Self.mergedText(selected)
             guard let uid = create(text) else { return nil }
             delete(selected.map(\.id), expected: Dictionary(uniqueKeysWithValues: selected.map { ($0.id, $0.text) }))
             return (uid, text)

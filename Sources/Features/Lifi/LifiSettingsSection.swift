@@ -5,6 +5,7 @@ import Shared
 /// 服务配置与月度洞察共用（钥匙串中的同一条密钥）。
 struct LifiSettingsSection: View {
     var database: DeadlinerDatabase?
+    var store: LifiAssistantStore? = AppDelegate.current?.model?.lifi
     var onChange: () -> Void = {}
 
     @AppStorage(LifiSettings.enabledKey) private var enabled = false
@@ -15,6 +16,7 @@ struct LifiSettingsSection: View {
     @State private var managingMemory = false
     @State private var customPrompt = UserDefaults.standard.string(forKey: LifiSettings.customPromptKey) ?? ""
     @State private var promptSaved = false
+    @State private var confirmClear = false
 
     var body: some View {
         Group { content }
@@ -41,7 +43,7 @@ struct LifiSettingsSection: View {
             Section {
                 Toggle("启用 Lifi AI", isOn: $enabled)
             } footer: {
-                Text("启用后可以在 Lifi 对话窗口（⌘L）中让 AI 安排任务、建立习惯、回答关于任务的问题，并在快速添加中使用 AI 识别。只会连接下面填写的服务。")
+                Text("启用后可以在 Lifi 对话窗口（⌘L）中让 AI 安排任务、建立习惯、回答关于任务的问题，并在快速添加中使用 AI 识别、把灵感整理成任务或习惯。只会连接下面填写的服务。")
             }
             Section {
                 TextField("服务地址（含 /v1）", text: $api.url, prompt: Text("https://api.deepseek.com/v1"))
@@ -92,13 +94,29 @@ struct LifiSettingsSection: View {
             } header: {
                 Text("自定义提示词")
             } footer: {
-                Text("与安卓相同：从一段文字中识别任务（快速添加的「AI 识别」）时，这段话会附在原文之前，例如「默认截止时间为当天 23:59」「课程名放在标题开头」。留空则不附加。")
+                Text("与安卓相同：从一段文字中识别任务（快速添加的「AI 识别」和灵感的「AI 整理」）时，这段话会附在原文之前，例如「默认截止时间为当天 23:59」「课程名放在标题开头」。留空则不附加。")
             }
             if database != nil {
                 Section {
                     Button("记忆管理…") { managingMemory = true }
                 } footer: {
                     Text("用户画像与碎片记忆，供 Lifi 了解你的偏好；随同步在设备之间保持一致。")
+                }
+            }
+            if let store {
+                Section {
+                    Button("清空对话记录…", role: .destructive) { confirmClear = true }
+                        .disabled(store.messages.isEmpty && store.history.isEmpty && store.draft.isEmpty)
+                        .confirmationDialog("清空全部对话记录？", isPresented: $confirmClear, titleVisibility: .visible) {
+                            Button("清空", role: .destructive) { store.clearAll() }
+                            Button("取消", role: .cancel) {}
+                        } message: {
+                            Text("当前对话、对话历史和没发出去的文字都会删除，不能恢复。记忆和添加过的任务、习惯不受影响。")
+                        }
+                } header: {
+                    Text("对话记录")
+                } footer: {
+                    Text("当前对话和最近 \(LifiConversation.historyLimit) 段历史对话保存在这台 Mac 上，不会同步，也不包含在备份里。历史对话只能查看，不会再发给 AI 服务。")
                 }
             }
         }
@@ -126,7 +144,7 @@ struct AIServiceSaveButton: View {
             Button("取消", role: .cancel) {}
         } message: {
             let destination = AIServiceForm.address(api.url) ?? ""
-            let disclosure = String(localized: "将开始新对话，关闭自动读取和静默添加。旧对话会保留在本机。下次聊天会把已保存的用户画像和碎片记忆发送给新服务，可先到记忆管理检查。")
+            let disclosure = String(localized: "将开始新对话，关闭自动读取和静默添加。旧对话会存进本机的对话历史，只能查看，不会发给新服务。下次聊天会把已保存的用户画像和碎片记忆发送给新服务，可先到记忆管理检查。")
             let monthly = monthlyEnabled == true
                 ? String(localized: "月度洞察将使用新服务。")
                 : String(localized: "月度洞察将关闭，可在概览中重新启用。")

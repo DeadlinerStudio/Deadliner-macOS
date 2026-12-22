@@ -36,7 +36,7 @@ struct CategoryManagerSheet: View {
                         .navigationTitle("管理分类")
                         .toolbar {
                             ToolbarItem(placement: .confirmationAction) { Button("完成", action: onClose) }
-                            ToolbarItem(placement: .primaryAction) {
+                            ToolbarItem {
                                 Button("新建分类", systemImage: "plus") { editing = CategoryForm() }
                             }
                         }

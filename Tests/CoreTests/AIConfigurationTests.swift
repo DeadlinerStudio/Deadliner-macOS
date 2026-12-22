@@ -170,6 +170,13 @@ final class AIConfigurationTests: XCTestCase {
                      "明天晚8点吃饭", "周五晚8点聚餐", "后晚8点看电影", "明天夜里11点打电话", "明天晚上12点交报告", "每天晚10点睡觉", "每周五晚8点练琴",
                      // 不是时间的「点」、修饰名词的日期、规则不认识的说法
                      "整理一点东西", "早一点睡", "买一点水果", "明天3点开会", "昨天下午3点的会议纪要", "上周五的报告", "一周三次跑步",
+                     // 节日、「零五」分和时间段的后一半没有取走
+                     "元旦下午3点聚会", "国庆节上午10点出发", "明天下午三点零五开会", "明天 15:00-16:00 开会", "明天15:00到16:30开会", "明天9-11点开会",
+                     "每天 9 点到 10 点背单词", "每周一三五 7-8点 跑步", "明天下午两点到四点开会", "明天3点半到下午5点开会", "明天十点零五分开会",
+                     // 规则不认识的日子，时间会填成今天
+                     "国庆后 23:58 开会", "元旦前 23:58 交报告", "圣诞前夜 23:58 聚餐", "春节期间 23:58 开会", "大年初一 23:58 拜年", "母亲节 23:58 打电话",
+                     "生日当天 23:58 聚餐", "周末 23:58 看电影", "这个周末 23:58 看电影", "月初 23:58 对账",
+                     "Friday 23:58 meeting", "On Fri 23:58 meeting", "Meeting 23:58 Sat", "Weekend 23:58 party", "Dec 25 23:58 dinner", "Dinner 25 Dec 23:58",
                      "不用明天交报告", "礼拜五开会", "天天背单词", "明天之后交", "今天0点0分交报告",
                      "Submit report tomorrow at 3pm", "Submit report 3pm tomorrow", "Dinner tonight at 8", "Dinner tomorrow at 8",
                      "Dinner tomorrow night 8:30", "Meeting 3:30 p.m. tomorrow", "Pay rent by Friday", "Submit report by tomorrow"] {
@@ -186,7 +193,14 @@ final class AIConfigurationTests: XCTestCase {
                      "每天读书", "每周三次跑步", "每周一三五跑步 7:30", "每周一三五晚上8点不喝酒", "每天不熬夜",
                      // 普通词语里的「晚」「别」「不」「前」、书名和数字都不影响
                      "明天准备晚饭", "明天早上8点整理晚会节目", "明天下午3点和朋友告别", "明天买不锈钢锅", "明天前往机场", "取消订阅",
+                     "明天下午3点准备元旦晚会", "明天元旦", "明天圣诞节晚上8点聚餐", "明天上午10点零基础课程", "明天下午3点打印 A-3 表格",
                      "明天下午3点复习《三体》", "明天复习 Chapter 3", "昨天的会议纪要",
+                     // 横线和「到」两边不是几点
+                     "作业3 - 第二部分", "版本 2.0 - 发布说明", "会议室 5 - 明天下午3点周会", "冲刺 12 - 计划会 明天10:00", "每天跑 3 - 5 公里", "看 90 ~ 100 页",
+                     "每天背 20 到 30 个单词", "零三年的照片整理", "明天下午3点到3号楼开会", "周五 - 下午3点评审",
+                     // 写明了「今天」
+                     "今天国庆 23:58 看晚会", "今天 23:58 买 圣诞 礼物", "Pack for Friday trip today 23:58",
+                     "Phase 2 - design review tomorrow 15:00", "Invoice 1042 - send tomorrow", "Buy sun cream 23:58", "Prepare Friday slides tomorrow 15:00",
                      "Buy milk", "Submit report tomorrow", "Read daily", "Buy 2 eggs today", "Submit report v2 tomorrow", "Run 5km daily",
                      "Work on essay", "Buy bread or rolls", "Hand in the report tomorrow 15:00", "Read every day"] {
             let state = QuickAddState()

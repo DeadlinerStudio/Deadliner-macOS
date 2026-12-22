@@ -38,7 +38,8 @@ enum CoreDates {
             formatter.locale = Locale(identifier: "en_US_POSIX")
             formatter.timeZone = timeZone
             formatter.dateFormat = value.utf8.count == 16 ? "yyyy-MM-dd'T'HH:mm" : "yyyy-MM-dd'T'HH:mm:ss"
-            return formatter.date(from: value)
+            // 夏令时跳过的那一小时在当地不存在（例如延期后正好落在里面）：顺延跳过的时长，与 Core 排提醒时相同。
+            return formatter.date(from: value) ?? local
         }
         return local
     }
@@ -88,7 +89,8 @@ enum CoreDates {
         let midnight = hour == 24 && minute == 0 && second == 0 && bytes.last == 90
         let components = DateComponents(year: year, month: month, day: day, hour: midnight ? 0 : hour,
                                         minute: minute, second: second)
-        guard components.isValidDate(in: calendar), let start = calendar.date(from: components) else { return nil }
+        // 用 UTC 检查日期是否有效：当地时区里被夏令时跳过的时刻也会判为无效。
+        guard components.isValidDate(in: utc), let start = calendar.date(from: components) else { return nil }
         let date = midnight ? start.addingTimeInterval(86400) : start
         guard bytes.count == 24 else { return date }
         guard bytes[19] == 46, let ms = digits(20, 3), !midnight || ms == 0 else { return nil }

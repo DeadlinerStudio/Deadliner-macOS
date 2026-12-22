@@ -68,37 +68,34 @@ final class CategoryCommands {
         didChange()
     }
 
-    /// 一个分类里的内容（与 iOS 的分类详情相同）：任务（包括已完成和归档的）与习惯。`id` 为 nil 表示未分类。
+    /// 一个分类里的内容（与 iOS 的分类详情相同）：任务（包括已完成和归档的）、今天的习惯状态，以及已归档的习惯。
     struct Contents: Equatable {
-        struct Habit: Identifiable, Equatable {
-            let id: String
-            let name: String
-            let colorHex: String?
-            let isArchived: Bool
-        }
         var tasks: [TaskItem] = []
-        var habits: [Habit] = []
-        var isEmpty: Bool { tasks.isEmpty && habits.isEmpty }
+        var habits: [HabitItem] = []
+        var archivedHabits: [HabitItem] = []
+        var isEmpty: Bool { tasks.isEmpty && habits.isEmpty && archivedHabits.isEmpty }
     }
 
-    func contents(of id: String?) -> Contents {
+    /// 所有分类的内容；键为分类 ID，nil 表示未分类。一次读完，列表里不必每个分类各读一遍数据库。
+    func contents(now: Date = Date()) -> [String?: Contents] {
         let known = Set(list().map(\.id))
         // 分类已删除的任务和习惯按「未分类」显示（与任务页的筛选一致）。
-        func matches(_ uid: String?) -> Bool {
-            guard let id else { return uid == nil || !known.contains(uid!) }
-            return uid == id
+        func key(_ uid: String?) -> String? { uid.flatMap { known.contains($0) ? $0 : nil } }
+        var result: [String?: Contents] = [:]
+        for task in TaskListStore.sorted(database.tasks.list().filter { !$0.isDeleted }.map(TaskItem.init(core:)), by: .dueDate) {
+            result[key(task.categoryId), default: Contents()].tasks.append(task)
         }
-        let tasks = database.tasks.list()
-            .filter { !$0.isDeleted && matches($0.categoryUid) }
-            .map(TaskItem.init(core:))
-            .sorted { ($0.dueAt ?? .distantFuture) < ($1.dueAt ?? .distantFuture) }
-        let habits = database.habits.list()
-            .filter { !$0.isDeleted && matches($0.categoryUid) }
-            .map { Contents.Habit(id: $0.uid, name: $0.name, colorHex: $0.color.map { HabitItem.hex(fromArgb: $0.intValue) },
-                                  isArchived: $0.status.name == "ARCHIVED") }
-            .sorted { !$0.isArchived && $1.isArchived }
-        return Contents(tasks: tasks, habits: habits)
+        let day = Calendar(identifier: .gregorian).dateComponents([.year, .month, .day], from: now)
+        let today = Kotlinx_datetimeLocalDate(year: Int32(day.year!), month: Int32(day.month!), day: Int32(day.day!))
+        for status in HabitPresentationEngine.shared.statuses(habits: database.habits.list().filter { !$0.isDeleted },
+                                                              records: database.habits.allRecords(), rawDate: HabitDates.string(now), today: today) {
+            let list: WritableKeyPath<Contents, [HabitItem]> = status.habit.status == HabitStatus.archived ? \.archivedHabits : \.habits
+            result[key(status.habit.categoryUid), default: Contents()][keyPath: list].append(HabitItem(core: status))
+        }
+        return result
     }
+
+    func contents(of id: String?) -> Contents { contents()[id] ?? Contents() }
 
     /// 已删除的预设分类重新加回来（Core `restorePresets`）。
     func restorePresets() {

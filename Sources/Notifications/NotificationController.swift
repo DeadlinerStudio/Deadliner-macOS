@@ -7,16 +7,21 @@ import UserNotifications
 @MainActor
 final class NotificationController: NSObject, UNUserNotificationCenterDelegate {
     private let database: DeadlinerDatabase
-    private let open: (_ ownerUid: String, _ kind: String) -> Void
-    /// 通知按钮「完成」「删除」交给任务命令执行（由 AppDelegate 提供）。
-    var perform: ((_ action: TaskNotificationActions.Action, _ ownerUid: String) -> Void)?
+    private let center: PendingNotificationCenter
+    private let sink: UserNotificationSink
+    private let open: (ReminderInfo) -> Void
+    /// 通知按钮「完成」「删除」「打卡」交给任务、习惯命令执行（由 AppDelegate 提供）。
+    var perform: ((_ action: TaskNotificationActions.Action, _ reminder: ReminderInfo) -> Void)?
     private var timer: Timer?
     private var summaryWork: DispatchWorkItem?
     private var stopped = false
     private var snoozeGeneration = 0
 
-    init(database: DeadlinerDatabase, open: @escaping (_ ownerUid: String, _ kind: String) -> Void) {
+    init(database: DeadlinerDatabase, center: PendingNotificationCenter = SystemNotificationCenter.shared,
+         open: @escaping (ReminderInfo) -> Void) {
         self.database = database
+        self.center = center
+        sink = UserNotificationSink(center: center)
         self.open = open
         super.init()
     }
@@ -26,7 +31,8 @@ final class NotificationController: NSObject, UNUserNotificationCenterDelegate {
         UNUserNotificationCenter.current().delegate = self
         TaskNotificationActions.register()
         _ = database.configureNotificationUpdates(
-            gateway: MacNotificationGateway(sink: UserNotificationSink(), taskReminders: { NotificationSettings.taskReminders() }),
+            gateway: MacNotificationGateway(sink: sink, taskReminders: { NotificationSettings.taskReminders() },
+                                            habits: HabitReminders(database: database)),
             policyProvider: Self.policyProvider,
             interactionsProvider: Self.interactionsProvider
         )
@@ -48,7 +54,8 @@ final class NotificationController: NSObject, UNUserNotificationCenterDelegate {
         if timer != nil, UNUserNotificationCenter.current().delegate === self {
             UNUserNotificationCenter.current().delegate = nil
         }
-        DailySummary.cancelPending()
+        DailySummary.cancelPending(center: center)
+        sink.stop()
         timer?.invalidate()
         timer = nil
         summaryWork?.cancel()
@@ -66,11 +73,11 @@ final class NotificationController: NSObject, UNUserNotificationCenterDelegate {
     func scheduleDailySummary() {
         guard !stopped else { return }
         summaryWork?.cancel()
-        DailySummary.cancelPending()
+        DailySummary.cancelPending(center: center)
         snoozeGeneration &+= 1
         let work = DispatchWorkItem { [weak self] in
             guard let self, !stopped else { return }
-            DailySummary.schedule(tasks: self.database.tasks.list().filter { !$0.isDeleted }.map(TaskItem.init(core:)))
+            DailySummary.schedule(tasks: self.database.tasks.list().filter { !$0.isDeleted }.map(TaskItem.init(core:)), center: self.center)
             self.pruneSnoozes(enabled: UserDefaults.standard.bool(forKey: NotificationSettings.enabledKey))
         }
         summaryWork = work
@@ -95,25 +102,27 @@ final class NotificationController: NSObject, UNUserNotificationCenterDelegate {
     }
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
-        let content = response.notification.request.content
-        let owner = content.userInfo["ownerUid"] as? String ?? ""
-        let kind = content.userInfo["kind"] as? String ?? ""
         let action = TaskNotificationActions.action(for: response.actionIdentifier)
-        nonisolated(unsafe) let original = content
-        await MainActor.run {
-            guard !stopped else { return }
-            switch action {
-            case .complete?, .delete?:
-                if let action, !owner.isEmpty { perform?(action, owner) }
-                refresh()
-            case .later?:
-                if UserDefaults.standard.bool(forKey: NotificationSettings.enabledKey) {
-                    snooze(owner, content: original)
-                }
-            case nil:
-                refresh()
-                open(owner, kind)
-            }
+        nonisolated(unsafe) let content = response.notification.request.content
+        await MainActor.run { handle(action, content: content) }
+    }
+
+    /// 点了提醒上的按钮（`action`）或提醒本身（nil）。系统会自己收回被点的那条提醒。
+    func handle(_ action: TaskNotificationActions.Action?, content: UNNotificationContent) {
+        guard !stopped else { return }
+        let info = ReminderInfo(content.userInfo)
+        switch action {
+        case .complete?, .delete?, .checkIn?:
+            if let action, !info.ownerUid.isEmpty { perform?(action, info) }
+            refresh()
+        case .later?:
+            if UserDefaults.standard.bool(forKey: NotificationSettings.enabledKey) { snooze(info.ownerUid, content: content) }
+        case .ignore?:
+            // 只是不再显示这一次：每个习惯每天只提醒一次，不需要另外记下来。
+            refresh()
+        case nil:
+            refresh()
+            open(info)
         }
     }
 
@@ -121,19 +130,24 @@ final class NotificationController: NSObject, UNUserNotificationCenterDelegate {
 
     /// 按剩余时间的一半（至少 1 小时）再提醒一次；任务完成、放弃或删除后自动取消。
     func snooze(_ uid: String, content original: UNNotificationContent, now: Date = Date(),
-                center: PendingNotificationCenter = SystemNotificationCenter.shared) {
+                center: PendingNotificationCenter? = nil) {
         guard !stopped, !uid.isEmpty, let task = database.tasks.find(uid: uid), !task.isDeleted, task.state == .active else { return }
         let hours = TaskNotificationActions.laterDelayHours(dueAt: CoreDates.parseLocal(task.dueAt), now: now)
         guard let content = original.mutableCopy() as? UNMutableNotificationContent else { return }
         content.categoryIdentifier = TaskNotificationActions.categoryId
+        // 等待期间改了任务也照常提醒，所以不带版本；弹出后只在任务结束时收回。
+        var info = ReminderInfo(original.userInfo)
+        info.versions = [uid: ""]
+        content.userInfo = info.userInfo
         let trigger = UNTimeIntervalNotificationTrigger(timeInterval: TimeInterval(hours * 3600), repeats: false)
-        center.add(UNNotificationRequest(identifier: TaskNotificationActions.snoozeId(uid), content: content, trigger: trigger))
+        (center ?? self.center).add(UNNotificationRequest(identifier: TaskNotificationActions.snoozeId(uid), content: content, trigger: trigger))
         Diagnostics.notifications.info("snoozed task reminder hours=\(hours, privacy: .public)")
     }
 
     /// 去掉已经不需要的「稍后提醒」（任务已不在进行中或已删除）。
-    func pruneSnoozes(center: PendingNotificationCenter = SystemNotificationCenter.shared, enabled: Bool = true) {
+    func pruneSnoozes(center: PendingNotificationCenter? = nil, enabled: Bool = true) {
         guard !stopped else { return }
+        let center = center ?? self.center
         snoozeGeneration &+= 1
         let request = snoozeGeneration
         center.pendingRequests { [weak self] pending in

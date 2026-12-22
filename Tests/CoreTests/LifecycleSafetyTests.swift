@@ -19,6 +19,8 @@ private final class DelayedCenter: PendingNotificationCenter, @unchecked Sendabl
     }
     func remove(_ identifiers: [String]) { lock.withLock { removed += identifiers } }
     func add(_ request: UNNotificationRequest) { lock.withLock { added.append(request) } }
+    func deliveredRequests(_ completion: @escaping @Sendable ([UNNotificationRequest]) -> Void) { completion([]) }
+    func removeDelivered(_ identifiers: [String]) {}
 }
 
 @MainActor
@@ -95,13 +97,13 @@ final class LifecycleSafetyTests: XCTestCase {
         let store = TaskListStore(database: container.database)
         let id = try commands.create(name: "gone", iconKey: "book", colorHex: "#6366F1")
         store.refresh()
-        store.categoryFilter = id
+        store.categoryFilter = CategoryFilter(selected: [id])
         try commands.delete(id: id)
         store.refresh()
-        XCTAssertNil(store.categoryFilter)
-        store.categoryFilter = TaskListStore.uncategorized
+        XCTAssertFalse(store.categoryFilter.isActive)
+        store.categoryFilter = CategoryFilter(selected: [CategoryFilter.uncategorized])
         store.refresh()
-        XCTAssertEqual(store.categoryFilter, TaskListStore.uncategorized)
+        XCTAssertEqual(store.categoryFilter.selected, [CategoryFilter.uncategorized])
     }
 
     func testLateShareDecodeCannotReopenAPromptAfterShutdown() async throws {
@@ -114,7 +116,7 @@ final class LifecycleSafetyTests: XCTestCase {
     }
 
     func testLateSnoozeReadDoesNothingAfterShutdown() async throws {
-        let controller = NotificationController(database: container.database) { _, _ in }
+        let controller = NotificationController(database: container.database) { _ in }
         let center = DelayedCenter()
         controller.pruneSnoozes(center: center)
         controller.stop()
@@ -241,7 +243,7 @@ final class LifecycleSafetyTests: XCTestCase {
     func testDisabledNotificationsRemoveSnoozesEvenForActiveTasks() async throws {
         let id = try TaskCommands(database: container.database) {}.save(TaskDraft(title: "snoozed"))
         let center = DelayedCenter()
-        let controller = NotificationController(database: container.database) { _, _ in }
+        let controller = NotificationController(database: container.database) { _ in }
         let key = TaskNotificationActions.snoozeId(id)
         let request = UNNotificationRequest(identifier: key, content: UNMutableNotificationContent(), trigger: nil)
         controller.pruneSnoozes(center: center, enabled: false)

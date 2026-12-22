@@ -13,10 +13,10 @@ enum DailyBriefSettings {
     static let lastFixedKey = "brief.lastFixedDay"
 }
 
-/// 判断什么时候弹出。只在应用运行时工作（应用开机自启时，开机即算「第一次打开」）。
+/// 判断什么时候弹出。只在应用运行时工作（开启「登录时打开」后，登录即算「第一次打开」）。
 @MainActor
 final class DailyBriefController {
-    /// 打开弹窗；入口还没准备好（主窗口内容尚未出现）时返回 false，下次再试。
+    /// 打开弹窗；打不开时返回 false，下次再试。
     private let show: () -> Bool
     private let defaults: UserDefaults
     private var timer: Timer?
@@ -136,7 +136,7 @@ struct DailyBriefView: View {
                     Spacer()
                     Button("打开 Deadliner") {
                         dismissWindow(id: DailyBriefSettings.windowId)
-                        (NSApp.delegate as? AppDelegate)?.showMainWindow()
+                        AppDelegate.current?.showMainWindow()
                     }
                     Button("知道了") { dismissWindow(id: DailyBriefSettings.windowId) }
                         .keyboardShortcut(.defaultAction)

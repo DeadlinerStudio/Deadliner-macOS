@@ -1,45 +1,37 @@
 import SwiftUI
 
-/// 灵感页：先把想法记下来，之后再整理成任务或习惯（与 Android / iOS 的「灵感」相同，不含 AI 整理）。
+/// 灵感页：先把想法记下来，之后再整理成任务或习惯（与 Android / iOS 的「灵感」相同）。
+/// 可以直接整理，也可以先让 AI 提取名称、时间和重复；两种都在保存成功后才把灵感移出列表。
 struct CaptureView: View {
     @Bindable var store: CaptureStore
     let taskCommands: TaskCommands
     let categoryCommands: CategoryCommands
     let habitCommands: HabitCommands
     let categories: [String: CategoryItem]
+    /// 没有 Lifi 的构建为 nil，不显示 AI 整理。
+    var lifi: LifiAssistantStore?
+    var openAISettings: () -> Void = {}
 
-    @State private var draft = ""
     @State private var showingOrganized = false
     @State private var selection: Set<String>?
-    @State private var editing: CaptureStore.Idea?
-    @State private var organizing: Organize?
-    @State private var pendingDelete: [CaptureStore.Idea] = []
-    @State private var preservedNewerIdea = false
+    @State private var request = IdeaSheets.Request()
     @AppStorage(CardLayout.storageKey) private var layoutRaw = CardLayout.single.rawValue
     @FocusState private var composerFocused: Bool
     @Environment(\.palette) private var t
-
-    /// 正在整理的灵感：打开任务或习惯编辑器，保存后把灵感标记为已整理。
-    struct Organize: Identifiable {
-        enum Target { case task, habit }
-        let id = UUID()
-        let ideaId: String
-        let text: String
-        let target: Target
-    }
 
     var body: some View {
         CaptureContent(
             items: store.visibleItems,
             searchText: store.searchText,
-            draft: $draft,
+            draft: $store.draft,
             composerFocused: $composerFocused,
             selection: selection,
             layout: CardLayout(rawValue: layoutRaw) ?? .single,
-            onSave: save,
-            onOpen: { editing = $0 },
-            onOrganize: { idea, target in organizing = Organize(ideaId: idea.id, text: idea.text, target: target) },
-            onDelete: { pendingDelete = [$0] },
+            showsAI: lifi != nil,
+            onSave: { store.saveDraft() },
+            onOpen: { request.editing = $0 },
+            onOrganize: { idea, target, usesAI in organize([idea.id], target, usesAI: usesAI) },
+            onDelete: { request.deleting = [$0] },
             onToggle: toggle
         )
         .topAtmosphere(t.tertiary)
@@ -71,44 +63,9 @@ struct CaptureView: View {
         .sheet(isPresented: $showingOrganized) {
             OrganizedIdeasSheet(store: store).deadlinerTheme()
         }
-        .sheet(item: $editing) { idea in
-            CaptureEditSheet(idea: idea) { text in
-                guard store.update(idea.id, text: text, expectedText: idea.text) else { return false }
-                editing = nil
-                return true
-            } onSaveCopy: { text in
-                if store.create(text) != nil { editing = nil }
-            } onDelete: {
-                editing = nil
-                pendingDelete = [idea]
-            } onCancel: {
-                editing = nil
-            }
-            .deadlinerTheme()
-        }
-        .sheet(item: $organizing) { request in
-            organizeSheet(request).deadlinerTheme()
-        }
-        .confirmationDialog(pendingDelete.count > 1 ? "删除选中的 \(pendingDelete.count) 条灵感？" : "删除这条灵感？",
-                            isPresented: Binding(get: { !pendingDelete.isEmpty }, set: { if !$0 { pendingDelete = [] } })) {
-            Button("删除", role: .destructive) {
-                let expected = Dictionary(uniqueKeysWithValues: pendingDelete.map { ($0.id, $0.text) })
-                if !store.delete(pendingDelete.map(\.id), expected: expected) { preservedNewerIdea = true }
-                pendingDelete = []
-                selection = nil
-            }
-        } message: {
-            Text("此操作不可撤销。启用同步后，删除也会同步到其他设备。")
-        }
-        .alert("灵感已更新", isPresented: $preservedNewerIdea) {
-            Button("好") {}
-        } message: {
-            Text("其他窗口或设备更新了这条灵感，新内容已保留在未整理列表中。")
-        }
-    }
-
-    private func save() {
-        if store.create(draft) != nil { draft = "" }
+        .modifier(IdeaSheets(request: $request, store: store, taskCommands: taskCommands, categoryCommands: categoryCommands,
+                             habitCommands: habitCommands, categories: categories, lifi: lifi, openAISettings: openAISettings,
+                             onChanged: { selection = nil }))
     }
 
     private func toggle(_ idea: CaptureStore.Idea) {
@@ -117,36 +74,11 @@ struct CaptureView: View {
         selection = current
     }
 
-    private func finishOrganizing(_ request: Organize) {
-        if !store.markConsumed(request.ideaId, expectedText: request.text) { preservedNewerIdea = true }
+    private func organize(_ ids: Set<String>, _ target: IdeaOrganizer.Target, usesAI: Bool) {
+        request.organizing = IdeaSheets.organizer(ids, target, usesAI: usesAI, store: store, lifi: lifi)
     }
 
-    @ViewBuilder
-    private func organizeSheet(_ request: Organize) -> some View {
-        let parts = CaptureStore.titleAndNote(request.text)
-        switch request.target {
-        case .task:
-            let taskDraft: TaskDraft = {
-                var d = TaskDraft()
-                d.title = parts.title
-                d.note = parts.note
-                return d
-            }()
-            TaskEditorSheet(commands: taskCommands, categoryCommands: categoryCommands, draft: taskDraft,
-                            onSaved: { finishOrganizing(request) }) { organizing = nil }
-        case .habit:
-            let habitDraft: HabitDraft = {
-                var d = HabitDraft()
-                d.name = parts.title
-                d.note = parts.note
-                return d
-            }()
-            HabitEditorSheet(commands: habitCommands, categories: categories.values.sorted { $0.sortOrder < $1.sortOrder },
-                             draft: habitDraft, onSaved: { finishOrganizing(request) }) { organizing = nil }
-        }
-    }
-
-    /// 底部的多选操作：合并整理（先合并成一条，再整理成任务或习惯）与删除。
+    /// 底部的多选操作：合并整理（一起整理成一个任务或习惯，保存前原来的几条不变）、只合并与删除。
     private func batchBar(_ selection: Set<String>) -> some View {
         HStack(spacing: 10) {
             Button(selection.count == store.visibleItems.count && !selection.isEmpty ? "全不选" : "全选") {
@@ -154,8 +86,7 @@ struct CaptureView: View {
             }
             Divider().frame(height: 18)
             Menu {
-                Button("整理成任务", systemImage: "checklist") { mergeAndOrganize(.task) }
-                Button("整理成习惯", systemImage: "target") { mergeAndOrganize(.habit) }
+                OrganizeButtons(showsAI: lifi != nil) { organize(selection, $0, usesAI: $1) }
                 Divider()
                 Button("只合并", systemImage: "square.stack") { _ = store.merge(selection); self.selection = nil }
                     .disabled(selection.count < 2)
@@ -164,7 +95,7 @@ struct CaptureView: View {
             }
             .fixedSize()
             .disabled(selection.isEmpty)
-            Button("删除", systemImage: "trash", role: .destructive) { pendingDelete = store.visibleItems.filter { selection.contains($0.id) } }
+            Button("删除", systemImage: "trash", role: .destructive) { request.deleting = store.visibleItems.filter { selection.contains($0.id) } }
                 .disabled(selection.isEmpty)
             Divider().frame(height: 18)
             Button("取消") { self.selection = nil }
@@ -175,11 +106,21 @@ struct CaptureView: View {
         .deadlinerGlass(in: Capsule())
         .padding(.bottom, 24)
     }
+}
 
-    private func mergeAndOrganize(_ target: Organize.Target) {
-        guard let selection, let merged = store.merge(selection) else { return }
-        self.selection = nil
-        organizing = Organize(ideaId: merged.id, text: merged.text, target: target)
+/// 整理的几个选项：与手机相同，AI 整理在前，直接整理在后。悬停按钮、右键菜单和多选栏共用。
+private struct OrganizeButtons: View {
+    let showsAI: Bool
+    var action: (_ target: IdeaOrganizer.Target, _ usesAI: Bool) -> Void
+
+    var body: some View {
+        if showsAI {
+            Button("AI 整理成任务", systemImage: "sparkles") { action(.task, true) }
+            Button("AI 整理成习惯", systemImage: "sparkles") { action(.habit, true) }
+            Divider()
+        }
+        Button("整理成任务", systemImage: "checklist") { action(.task, false) }
+        Button("整理成习惯", systemImage: "target") { action(.habit, false) }
     }
 }
 
@@ -191,9 +132,11 @@ struct CaptureContent: View {
     var composerFocused: FocusState<Bool>.Binding
     var selection: Set<String>?
     var layout: CardLayout = .single
+    var showsAI = false
     var onSave: () -> Void = {}
     var onOpen: (CaptureStore.Idea) -> Void = { _ in }
-    var onOrganize: (CaptureStore.Idea, CaptureView.Organize.Target) -> Void = { _, _ in }
+    /// 最后一个参数表示是否用 AI。
+    var onOrganize: (CaptureStore.Idea, IdeaOrganizer.Target, Bool) -> Void = { _, _, _ in }
     var onDelete: (CaptureStore.Idea) -> Void = { _ in }
     var onToggle: (CaptureStore.Idea) -> Void = { _ in }
     @Environment(\.palette) private var t
@@ -218,8 +161,8 @@ struct CaptureContent: View {
                         .padding(.leading, 4)
                     LazyVGrid(columns: layout.columns.map { var item = $0; item.alignment = .top; return item }, spacing: MiuixCard.gap) {
                         ForEach(items) { idea in
-                            CaptureCard(idea: idea, selected: selection.map { $0.contains(idea.id) },
-                                        onOpen: { onOpen(idea) }, onOrganize: { onOrganize(idea, $0) },
+                            CaptureCard(idea: idea, selected: selection.map { $0.contains(idea.id) }, showsAI: showsAI,
+                                        onOpen: { onOpen(idea) }, onOrganize: { onOrganize(idea, $0, $1) },
                                         onDelete: { onDelete(idea) }, onToggle: { onToggle(idea) })
                         }
                     }
@@ -255,13 +198,15 @@ struct CaptureContent: View {
 }
 
 /// 一条灵感：正文最多 5 行，下方显示时间；悬停时显示整理与删除。
-private struct CaptureCard: View {
+struct CaptureCard: View {
     let idea: CaptureStore.Idea
     var selected: Bool?
+    var showsAI = false
     var onOpen: () -> Void
-    var onOrganize: (CaptureView.Organize.Target) -> Void
+    var onOrganize: (IdeaOrganizer.Target, Bool) -> Void
     var onDelete: () -> Void
-    var onToggle: () -> Void
+    /// 没有多选的页面（搜索）为 nil，不显示「选择」。
+    var onToggle: (() -> Void)?
     @State private var hovering = false
     @Environment(\.palette) private var t
 
@@ -278,8 +223,7 @@ private struct CaptureCard: View {
                 Spacer()
                 if hovering && selected == nil {
                     Menu {
-                        Button("整理成任务", systemImage: "checklist") { onOrganize(.task) }
-                        Button("整理成习惯", systemImage: "target") { onOrganize(.habit) }
+                        OrganizeButtons(showsAI: showsAI, action: onOrganize)
                     } label: {
                         Label("整理", systemImage: "wand.and.stars").font(.caption.weight(.semibold))
                     }
@@ -306,24 +250,28 @@ private struct CaptureCard: View {
         .modifier(CardActivation(title: String(idea.text.prefix(120)), selected: selected, open: onOpen, select: onToggle))
         .accessibilityActions {
             if selected == nil {
-                Button("整理成任务") { onOrganize(.task) }
-                Button("整理成习惯") { onOrganize(.habit) }
-                Button("选择", action: onToggle)
+                if showsAI {
+                    Button("AI 整理成任务") { onOrganize(.task, true) }
+                    Button("AI 整理成习惯") { onOrganize(.habit, true) }
+                }
+                Button("整理成任务") { onOrganize(.task, false) }
+                Button("整理成习惯") { onOrganize(.habit, false) }
+                if let onToggle { Button("选择", action: onToggle) }
             }
         }
         .contextMenu {
             Button("编辑", systemImage: "pencil", action: onOpen)
-            Button("整理成任务", systemImage: "checklist") { onOrganize(.task) }
-            Button("整理成习惯", systemImage: "target") { onOrganize(.habit) }
             Divider()
-            Button("选择", systemImage: "checkmark.circle", action: onToggle)
+            OrganizeButtons(showsAI: showsAI, action: onOrganize)
+            Divider()
+            if let onToggle { Button("选择", systemImage: "checkmark.circle", action: onToggle) }
             Button("删除", systemImage: "trash", role: .destructive, action: onDelete)
         }
     }
 }
 
 /// 查看与编辑一条灵感。
-private struct CaptureEditSheet: View {
+struct CaptureEditSheet: View {
     let idea: CaptureStore.Idea
     var onSave: (String) -> Bool
     var onSaveCopy: (String) -> Void

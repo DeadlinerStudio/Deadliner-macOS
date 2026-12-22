@@ -10,20 +10,29 @@ struct TaskEditorSheet: View {
     var onSaved: (() -> Void)?
     /// 保存成功后传入任务 ID（任务页据此只让这张卡片播放进度动画）。
     var onSavedTask: ((String) -> Void)?
+    /// 「保存并添加到日历」成功后传入日历名称。
+    var onAddedToCalendar: ((String) -> Void)?
+    /// 表单由 AI 从灵感填好时，顶部的说明和原文。
+    var aiNotice: AIFilledNotice?
 
     @State private var draft: TaskDraft
     @State private var categories: [CategoryItem] = []
     @State private var newSubtask = ""
     @State private var errorMessage: String?
+    /// 已经保存或删除；连按两次回车时不再保存一份。
+    @State private var finished = false
     @State private var confirmDelete = false
     @State private var managingCategories = false
     @State private var creatingCategory = false
+    /// 已保存、正在确认加入系统日历的任务。
+    @State private var addingToCalendar: TaskListStore.EditorRequest?
     @Environment(\.focusTimer) private var focusTimer
 
     init(commands: TaskCommands, categoryCommands: CategoryCommands, draft: TaskDraft, onSaved: (() -> Void)? = nil,
-         onSavedTask: ((String) -> Void)? = nil, onClose: @escaping () -> Void) {
+         onSavedTask: ((String) -> Void)? = nil, onAddedToCalendar: ((String) -> Void)? = nil, onClose: @escaping () -> Void) {
         self.onSaved = onSaved
         self.onSavedTask = onSavedTask
+        self.onAddedToCalendar = onAddedToCalendar
         self.commands = commands
         self.categoryCommands = categoryCommands
         self.onClose = onClose
@@ -31,6 +40,7 @@ struct TaskEditorSheet: View {
     }
 
     private var isEditing: Bool { draft.id != nil }
+    private var canSave: Bool { draft.isValid && !draft.hasInvalidDates && !isLocked }
 
     /// 这个任务正在专注计时：已经开始做了，结束专注之前不能编辑（只保留「专注」区）。
     private var isLocked: Bool {
@@ -41,6 +51,7 @@ struct TaskEditorSheet: View {
     var body: some View {
         NavigationStack {
             Form {
+                if let aiNotice { Section { aiNotice } }
                 if isLocked {
                     Section {
                         Label("正在专注这个任务，结束专注后才能编辑", systemImage: "lock.fill")
@@ -66,6 +77,11 @@ struct TaskEditorSheet: View {
                         Text("截止时间不能早于开始时间").font(.callout).foregroundStyle(.red)
                     }
                     Toggle("标星", isOn: $draft.isStarred)
+                    if draft.dueAt != nil {
+                        Button("保存并添加到日历…", systemImage: "calendar.badge.plus", action: saveForCalendar)
+                            .buttonStyle(.link)
+                            .disabled(!canSave)
+                    }
                 }
                 .disabled(isLocked)
 
@@ -137,7 +153,7 @@ struct TaskEditorSheet: View {
                         addSubtask()
                         perform { try saveDraft(draft) }
                     }
-                    .disabled(!draft.isValid || draft.hasInvalidDates || isLocked)
+                    .disabled(!canSave)
                 }
             }
         }
@@ -154,6 +170,15 @@ struct TaskEditorSheet: View {
             CategoryManagerSheet(commands: categoryCommands) { managingCategories = false }
                 .deadlinerTheme()
         }
+        // 任务这时已经保存，添加或取消后都关闭编辑窗口。
+        .sheet(item: $addingToCalendar) { request in
+            CalendarEventSheet(draft: request.draft, taskSaved: true) { calendar in
+                addingToCalendar = nil
+                if let calendar { onAddedToCalendar?(calendar) }
+                onClose()
+            }
+            .deadlinerTheme()
+        }
         .confirmationDialog("确定要删除这个任务吗？", isPresented: $confirmDelete) {
             Button("删除", role: .destructive) { perform { try commands.delete(draft.id!) } }
         } message: {
@@ -161,21 +186,35 @@ struct TaskEditorSheet: View {
         }
     }
 
-    private static func defaultStart() -> Date {
+    static func defaultStart() -> Date {
         Calendar.current.date(bySetting: .minute, value: 0, of: Date()) ?? Date()
     }
 
-    private static func defaultDue() -> Date {
+    static func defaultDue() -> Date {
         let calendar = Calendar.current
         let tomorrow = calendar.date(byAdding: .day, value: 1, to: Date())!
         return calendar.date(bySettingHour: 23, minute: 59, second: 0, of: tomorrow) ?? tomorrow
     }
 
-    func saveDraft(_ value: TaskDraft) throws {
+    @discardableResult
+    func saveDraft(_ value: TaskDraft) throws -> String {
         // 整理灵感时没有进度动画回调。Swift 会跳过 nil 可选调用的实参，保存必须单独执行。
         let id = try commands.save(value)
         onSavedTask?(id)
         onSaved?()
+        return id
+    }
+
+    private func saveForCalendar() {
+        guard !finished else { return }
+        addSubtask()
+        do {
+            let id = try saveDraft(draft)
+            finished = true
+            if let saved = commands.draft(for: id) { addingToCalendar = .init(draft: saved) } else { onClose() }
+        } catch {
+            errorMessage = error.localizedDescription
+        }
     }
 
     private func addSubtask() {
@@ -186,8 +225,10 @@ struct TaskEditorSheet: View {
     }
 
     private func perform(_ body: () throws -> Void) {
+        guard !finished else { return }
         do {
             try body()
+            finished = true
             onClose()
         } catch {
             errorMessage = error.localizedDescription

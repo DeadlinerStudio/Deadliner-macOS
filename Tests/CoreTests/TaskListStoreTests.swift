@@ -25,20 +25,22 @@ final class TaskListStoreTests: XCTestCase {
         if let directory { try? FileManager.default.removeItem(at: directory) }
     }
 
-    func testShowsOnlyMainListTasksInCoreOrder() async throws {
+    func testShowsOnlyMainListTasksWithNoDeadlineLast() async throws {
         let category = try XCTUnwrap(container.database.categories.list().first, "Core 应自带预设分类")
         insert("普通", state: .active, due: "2026-12-01T09:00:00")
         insert("更早截止", state: .active, due: "2026-11-20T09:00:00", categoryUid: category.uid)
         insert("标星", state: .active, due: "2026-12-30T09:00:00", starred: true)
+        insert("无截止", state: .active, due: nil)
+        insert("无截止标星", state: .active, due: nil, starred: true)
         insert("已完成", state: .completed, due: "2026-11-01T09:00:00")
         insert("已归档", state: .archived, due: "2026-11-01T09:00:00")
         insert("放弃后归档", state: .abandonedArchived, due: nil)
 
         store = TaskListStore(database: container.database)
         store.start()
-        try await waitUntil { !self.store.isLoading && self.store.tasks.count == 4 }
+        try await waitUntil { !self.store.isLoading && self.store.tasks.count == 6 }
 
-        XCTAssertEqual(store.visibleTasks.map(\.title), ["标星", "更早截止", "普通", "已完成"])
+        XCTAssertEqual(store.visibleTasks.map(\.title), ["标星", "无截止标星", "更早截止", "普通", "无截止", "已完成"])
         let early = try XCTUnwrap(store.visibleTasks.first { $0.title == "更早截止" })
         XCTAssertEqual(early.categoryId.flatMap { store.categories[$0] }?.name, category.name)
 
@@ -49,7 +51,7 @@ final class TaskListStoreTests: XCTestCase {
         XCTAssertFalse(store.isFiltered)
         store.starredOnly = true
         XCTAssertTrue(store.isFiltered)
-        XCTAssertEqual(store.visibleTasks.map(\.title), ["标星"])
+        XCTAssertEqual(store.visibleTasks.map(\.title), ["标星", "无截止标星"])
     }
 
     func testRefreshPicksUpWritesFromElsewhere() async throws {

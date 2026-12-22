@@ -144,6 +144,7 @@ final class DatePickerTests: XCTestCase {
         let hosting = NSHostingView(rootView: view)
         hosting.frame = NSRect(origin: .zero, size: size)
         let window = NSWindow(contentRect: hosting.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.animationBehavior = .none
         window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
         window.backgroundColor = .windowBackgroundColor
         window.contentView = hosting

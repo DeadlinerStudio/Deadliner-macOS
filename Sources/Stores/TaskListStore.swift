@@ -5,8 +5,8 @@ import Shared
 /// 任务列表的订阅层：持有 Core 的 `IosTaskListStateBridge`（appleMain），
 /// 把 `TaskListUiState` 转成界面使用的 `TaskItem`。
 ///
-/// 读取和排序的依据都来自 Core：主列表可见性用 `TaskStateMachine.isVisibleInMainList`，
-/// 排序与 Core `TaskListViewModel.getFilteredTasks` 一致。
+/// 主列表可见性来自 Core 的 `TaskStateMachine.isVisibleInMainList`；
+/// 排序见 `sorted`，只有「没有截止时间的排最后」与 Core `TaskListViewModel.getFilteredTasks` 不同。
 @MainActor
 @Observable
 final class TaskListStore {
@@ -28,15 +28,23 @@ final class TaskListStore {
     private(set) var errorMessage: String?
     var searchText = ""
     var sortOrder: SortOrder = .dueDate
-    /// 分类筛选：nil 为全部，`uncategorized` 为未分类，其余为分类 ID。
-    var categoryFilter: String?
-    static let uncategorized = "__uncategorized"
+    /// 分类筛选，与习惯页各自记住。
+    var categoryFilter: CategoryFilter {
+        didSet { if categoryFilter != oldValue { categoryFilter.save(to: defaults, key: Self.filterKey) } }
+    }
+    static let filterKey = "tasks.categoryFilter"
+    static let uncategorized = CategoryFilter.uncategorized
     /// 完成时机筛选（超前 / 提前 / 按时 / 逾期完成）；nil 为不筛选。
     var timingFilter: CompletionTiming?
     /// 只看标星（置顶）的任务（与 iOS 搜索页「星标」相同）。
     var starredOnly = false
     /// 是否有任何筛选条件（分类、完成时机、星标）。
-    var isFiltered: Bool { categoryFilter != nil || timingFilter != nil || starredOnly }
+    var isFiltered: Bool { categoryFilter.isActive || timingFilter != nil || starredOnly }
+    func clearFilters() {
+        categoryFilter = CategoryFilter()
+        timingFilter = nil
+        starredOnly = false
+    }
     /// 设置中的「任务页不显示已完成和已放弃的任务」。
     var hideFinished = UserDefaults.standard.bool(forKey: TaskDisplaySettings.hideFinishedKey)
     /// 卡片进度动画的轮次（见 `CardSweep`）。
@@ -51,6 +59,13 @@ final class TaskListStore {
     var pendingDelete: TaskItem?
     var actionError: String?
     var notice: String?
+    /// 正在选「自定义…」延期的任务、正在确认加入系统日历的任务。
+    var postponing: DetailRequest?
+    var addingToCalendar: EditorRequest?
+    /// 任务页打开的「分类详情…」。
+    var browsingCategories = false
+    /// 每次重新读取加 1；直接读数据库的界面（分类详情、已归档任务的详情）据此更新。
+    private(set) var revision = 0
     @ObservationIgnored var shareWork: _Concurrency.Task<Void, Never>?
 
     struct DetailRequest: Identifiable {
@@ -64,9 +79,12 @@ final class TaskListStore {
 
     @ObservationIgnored private let database: DeadlinerDatabase
     @ObservationIgnored private var bridge: IosTaskListStateBridge?
+    @ObservationIgnored private let defaults: UserDefaults?
 
-    init(database: DeadlinerDatabase) {
+    init(database: DeadlinerDatabase, defaults: UserDefaults? = .pageChoices) {
         self.database = database
+        self.defaults = defaults
+        categoryFilter = CategoryFilter(defaults, key: Self.filterKey)
     }
 
     /// 开始接收状态，并做第一次读取。
@@ -86,6 +104,7 @@ final class TaskListStore {
 
     /// 在别处写入（例如同步完成）之后重新读取。
     func refresh() {
+        revision &+= 1
         loadCategories()
         bridge?.refresh()
     }
@@ -104,10 +123,9 @@ final class TaskListStore {
         var filtered = query.isEmpty ? tasks : tasks.filter {
             $0.title.localizedCaseInsensitiveContains(query) || $0.note.localizedCaseInsensitiveContains(query)
         }
-        if let categoryFilter {
-            filtered = filtered.filter {
-                categoryFilter == Self.uncategorized ? ($0.categoryId.flatMap { categories[$0] } == nil) : $0.categoryId == categoryFilter
-            }
+        if categoryFilter.isActive {
+            let known = Set(categories.keys)
+            filtered = filtered.filter { categoryFilter.matches($0.categoryId, known: known) }
         }
         if starredOnly {
             filtered = filtered.filter(\.isStarred)
@@ -132,19 +150,18 @@ final class TaskListStore {
     private func loadCategories() {
         let list = database.categories.list().filter { !$0.isDeleted }.map(CategoryItem.init(core:))
         categories = Dictionary(list.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        if let categoryFilter, categoryFilter != Self.uncategorized, categories[categoryFilter] == nil {
-            self.categoryFilter = nil
-        }
+        categoryFilter = categoryFilter.pruned(known: Set(categories.keys))
     }
 
-    /// 与 Core `TaskListViewModel.getFilteredTasks` 相同：进行中在前，标星在前，再按所选字段，最后按创建时间。
+    /// 进行中在前，标星在前，再按所选字段，最后按创建时间。
+    /// 按截止时间排序时，没有截止时间的排在最后（与「今天」页、iPhone 相同），免得挡住快到期的任务。
     static func sorted(_ items: [TaskItem], by order: SortOrder) -> [TaskItem] {
         items.sorted { a, b in
             if (a.state == .active) != (b.state == .active) { return a.state == .active }
             if a.isStarred != b.isStarred { return a.isStarred }
             switch order {
             case .dueDate:
-                let da = a.dueAt ?? .distantPast, db = b.dueAt ?? .distantPast
+                let da = a.dueAt ?? .distantFuture, db = b.dueAt ?? .distantFuture
                 if da != db { return da < db }
             case .createdAt:
                 let ca = a.createdAt ?? .distantPast, cb = b.createdAt ?? .distantPast

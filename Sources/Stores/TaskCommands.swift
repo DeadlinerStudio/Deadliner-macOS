@@ -2,8 +2,8 @@ import Foundation
 import Shared
 
 /// 编辑器里的任务草稿。新建时 `id` 为 nil。
-struct TaskDraft: Equatable {
-    struct Subtask: Identifiable, Equatable {
+struct TaskDraft: Equatable, Codable {
+    struct Subtask: Identifiable, Equatable, Codable {
         let id: String
         var content: String
         var isCompleted: Bool
@@ -24,7 +24,7 @@ struct TaskDraft: Equatable {
     var baseline: Baseline?
 
     /// 可编辑字段在打开编辑时的值。
-    struct Baseline: Equatable {
+    struct Baseline: Equatable, Codable {
         var title: String
         var note: String
         var startAt: Date?
@@ -68,6 +68,8 @@ enum TaskCommandError: LocalizedError, Equatable {
     case dueBeforeStart
     case datesChangedElsewhere
     case noDeadline
+    case deadlineChanged
+    case subtaskNotFound
 
     var errorDescription: String? {
         switch self {
@@ -79,6 +81,8 @@ enum TaskCommandError: LocalizedError, Equatable {
         case .dueBeforeStart: String(localized: "截止时间不能早于开始时间")
         case .datesChangedElsewhere: String(localized: "编辑期间这个任务的时间已在别处改动，请取消后重新打开再修改")
         case .noDeadline: String(localized: "这个任务没有有效的截止时间")
+        case .deadlineChanged: String(localized: "截止时间已在别处改动，请看过新的时间后再确认")
+        case .subtaskNotFound: String(localized: "这条子任务已在别处删除，刚才的修改没有保存")
         }
     }
 }
@@ -267,18 +271,65 @@ final class TaskCommands {
         return archived
     }
 
-    /// 延期：Core 规定 1～168 小时或 1～7 天。
-    func postpone(_ uid: String, amount: Int, inHours: Bool) throws {
-        guard let value = Int32(exactly: amount) else { throw TaskCommandError.invalidTransition }
-        let delay = TaskDeadlineDelay(amount: value, unit: inHours ? TaskDeadlineUnit.hours : TaskDeadlineUnit.days)
-        guard delay.isValid else { throw TaskCommandError.invalidTransition }
-        let result = database.tasks.postpone(taskUid: uid, delay: delay, occurredAt: CoreClock.now())
-        switch result.outcome.name {
-        case "APPLIED": writes.afterWrite(didChange)
-        case "NOT_FOUND": throw TaskCommandError.notFound
-        case "INVALID_DEADLINE": throw TaskCommandError.noDeadline
-        default: throw TaskCommandError.invalidTransition
+    /// 延期，返回新的截止时间。Core 规定 1～168 小时或 1～7 天。
+    /// `shown` 是确认前给用户看过的原截止时间：期间被别处改过就不执行，因为结果会和看到的不同。
+    @discardableResult
+    func postpone(_ uid: String, amount: Int, inHours: Bool, from shown: Date? = nil) throws -> Date? {
+        guard let delay = Self.delay(amount, inHours: inHours) else { throw TaskCommandError.invalidTransition }
+        return try writes.checked { [self] in
+            if let shown, let task = item(uid) {
+                guard task.state == .active else { throw TaskCommandError.invalidTransition }
+                guard task.dueAt == shown else { throw TaskCommandError.deadlineChanged }
+            }
+            let result = database.tasks.postpone(taskUid: uid, delay: delay, occurredAt: CoreClock.now())
+            switch result.outcome.name {
+            case "APPLIED": writes.afterWrite(didChange)
+            case "NOT_FOUND": throw TaskCommandError.notFound
+            case "INVALID_DEADLINE": throw TaskCommandError.noDeadline
+            default: throw TaskCommandError.invalidTransition
+            }
+            return CoreDates.parseLocal(result.task?.dueAt)
         }
+    }
+
+    /// 预览延期后的截止时间，与 `postpone` 用同一套 Core 计算；没有截止时间或数量超出范围时为 nil。
+    static func postponed(_ due: Date?, amount: Int, inHours: Bool) -> Date? {
+        guard let delay = delay(amount, inHours: inHours) else { return nil }
+        return CoreDates.parseLocal(TaskDeadlineShift.shared.postponed(raw: CoreClock.local(due), delay: delay))
+    }
+
+    /// 一次最多能延多少（Core 的上限）。
+    static func maximumDelay(inHours: Bool) -> Int {
+        Int(TaskDeadlineDelay(amount: 1, unit: inHours ? TaskDeadlineUnit.hours : TaskDeadlineUnit.days).maximum)
+    }
+
+    private static func delay(_ amount: Int, inHours: Bool) -> TaskDeadlineDelay? {
+        guard let value = Int32(exactly: amount) else { return nil }
+        let delay = TaskDeadlineDelay(amount: value, unit: inHours ? TaskDeadlineUnit.hours : TaskDeadlineUnit.days)
+        return delay.isValid ? delay : nil
+    }
+
+    // MARK: - 逐条修改子任务（任务详情）
+
+    // 每次都取最新的任务，只改这一条再保存，期间在别处改动的内容都保留。
+
+    func addSubtask(_ content: String, to uid: String) throws {
+        guard var draft = draft(for: uid) else { throw TaskCommandError.notFound }
+        draft.subtasks.append(.init(id: PlatformIdentity.shared.doNewId(), content: content, isCompleted: false))
+        try save(draft)
+    }
+
+    func updateSubtask(_ id: String, of uid: String, _ change: (inout TaskDraft.Subtask) -> Void) throws {
+        guard var draft = draft(for: uid) else { throw TaskCommandError.notFound }
+        guard let index = draft.subtasks.firstIndex(where: { $0.id == id }) else { throw TaskCommandError.subtaskNotFound }
+        change(&draft.subtasks[index])
+        try save(draft)
+    }
+
+    func removeSubtask(_ id: String, of uid: String) throws {
+        guard var draft = draft(for: uid) else { throw TaskCommandError.notFound }
+        draft.subtasks.removeAll { $0.id == id }
+        try save(draft)
     }
 
     func setStarred(_ uid: String, _ starred: Bool) throws {

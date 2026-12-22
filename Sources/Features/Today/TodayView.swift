@@ -145,6 +145,7 @@ struct TodayView: View {
                 calendar: calendar,
                 focusSeconds: focus.today.totalSeconds,
                 ideas: style.showsIdeas ? capture.items : [],
+                ideaDraft: Bindable(capture).draft,
                 onAllowCalendar: allowCalendar,
                 onOpenTask: { tasks.detail = .init(id: $0.id) },
                 onAddIdea: { capture.create($0) },
@@ -275,6 +276,7 @@ struct TodayContent: View {
     var focusSeconds = 0
     /// 未整理的灵感，新的在前。
     var ideas: [CaptureStore.Idea] = []
+    var ideaDraft: Binding<String> = .constant("")
     var onAllowCalendar: (() -> Void)?
     /// 点按时间轴上的任务。
     var onOpenTask: ((TaskItem) -> Void)?
@@ -456,7 +458,7 @@ struct TodayContent: View {
         switch kind {
         case .ideas:
             if let onAddIdea {
-                TodayIdeasCard(ideas: ideas, now: now, onAdd: onAddIdea, onOpen: onOpenIdeas)
+                TodayIdeasCard(ideas: ideas, now: now, text: ideaDraft, onAdd: onAddIdea, onOpen: onOpenIdeas)
             }
         case .lifi:
             if let lifiActions {

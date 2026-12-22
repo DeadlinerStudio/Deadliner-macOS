@@ -43,7 +43,7 @@ struct MenuBarSummary: Equatable {
     var habitFraction: Double { habitsTotal > 0 ? Double(habitsDone) / Double(habitsTotal) : 0 }
 
     static func make(tasks: [TaskItem], habits: [HabitItem], today: HabitDay?, focusTodaySeconds: Int,
-                     focusDays: [FocusStore.DayPoint], now: Date, focusWeekSeconds: Int = 0,
+                     focusDays: [OverviewStore.FocusPoint], now: Date, focusWeekSeconds: Int = 0,
                      calendar: Calendar = .current, upcomingLimit: Int = 50) -> MenuBarSummary {
         var summary = MenuBarSummary()
         let active = tasks.filter { $0.state == .active }
@@ -87,7 +87,7 @@ struct MenuBarSummary: Equatable {
         summary.habitsTotal = today?.total ?? habits.count
         summary.focusTodaySeconds = focusTodaySeconds
         summary.focusDays = focusDays.map { point in
-            let label = HabitDates.date(point.date).map { HabitDates.weekday(HabitDates.string($0)) } ?? point.date
+            let label = HabitDates.date(point.start).map { HabitDates.weekday(HabitDates.string($0)) } ?? point.start
             return FocusDay(label: label.replacingOccurrences(of: String(localized: "周"), with: ""), seconds: point.seconds)
         }
         return summary

@@ -189,22 +189,6 @@
         }
       }
     },
-    "%@ 正在处理（%@）…": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ is working (%@)…"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "new",
-            "value": "%1$@ 正在处理（%2$@）…"
-          }
-        }
-      }
-    },
     "%@ 正在思考…": {
       "localizations": {
         "en": {
@@ -1212,22 +1196,6 @@
     },
     " ": {},
     "· %@": {},
-    "「%@」%@。删除会同步到其他设备。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "“%1$@” %2$@. The deletion will sync to your other devices."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "new",
-            "value": "「%1$@」%2$@。删除会同步到其他设备。"
-          }
-        }
-      }
-    },
     "「%@」正在专注计时": {
       "localizations": {
         "en": {
@@ -1634,16 +1602,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Compare with previous period"
-          }
-        }
-      }
-    },
-    "与安卓相同：从一段文字中识别任务（快速添加的「AI 识别」）时，这段话会附在原文之前，例如「默认截止时间为当天 23:59」「课程名放在标题开头」。留空则不附加。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Like on Android: when AI recognizes tasks from a piece of text (“AI Recognize” in Quick Add), this text is placed before it, e.g. “Default deadline is 23:59 that day” or “Put the course name at the start of the title”. Leave empty to add nothing."
           }
         }
       }
@@ -2304,22 +2262,6 @@
         }
       }
     },
-    "今日 %lld/%lld": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Today %lld/%lld"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "new",
-            "value": "今日 %1$lld/%2$lld"
-          }
-        }
-      }
-    },
     "今日专注": {
       "localizations": {
         "en": {
@@ -2561,7 +2503,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "System notifications for task deadlines and habit check-ins."
+            "value": "System notifications for due tasks and habit check-ins."
           }
         }
       }
@@ -2601,7 +2543,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Progress bars, remaining time and status colors on task cards."
+            "value": "Progress bars, time left and status colors on task cards."
           }
         }
       }
@@ -3626,16 +3568,6 @@
         }
       }
     },
-    "到期和习惯提醒由 Core 计算，与手机一致；临近提醒默认提前 1 天，可以改成提前几小时或几天（只在这台 Mac 上）。23:59 截止的任务原本在午夜前后提醒，开启后改在白天时间提醒（临近提醒移到它所在那天的白天）。同一时刻的多条任务提醒会合并成一条。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Due and habit reminders are computed by Core, the same as on the phone. The due-soon reminder defaults to 1 day ahead and can be changed to a number of hours or days (this Mac only). Tasks due at 23:59 would normally be reminded around midnight; when on, they're reminded during the day instead (the due-soon reminder moves to the daytime of that day). Several task reminders at the same moment are combined into one."
-          }
-        }
-      }
-    },
     "刷新": {
       "localizations": {
         "en": {
@@ -3882,16 +3814,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "History"
-          }
-        }
-      }
-    },
-    "原时长 %@；只能改短。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Originally %@; can only be shortened."
           }
         }
       }
@@ -4346,16 +4268,6 @@
         }
       }
     },
-    "启用后可以在 Lifi 对话窗口（⌘L）中让 AI 安排任务、建立习惯、回答关于任务的问题，并在快速添加中使用 AI 识别。只会连接下面填写的服务。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "When enabled, you can ask AI in the Lifi chat window (⌘L) to plan tasks, set up habits and answer questions about your tasks, and use AI recognition in Quick Add. Only the service below is contacted."
-          }
-        }
-      }
-    },
     "启用月度洞察": {
       "localizations": {
         "en": {
@@ -4638,16 +4550,6 @@
         }
       }
     },
-    "在任务或习惯中开始专注；右键记录可以调整时长或删除": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Start a focus session from a task or habit; right-click a record to change its duration or delete it"
-          }
-        }
-      }
-    },
     "在任务或习惯的编辑窗口中点「开始专注」后自动关闭编辑窗口，只留下计时窗。编辑窗口中未保存的修改不会保存。": {
       "localizations": {
         "en": {
@@ -4685,16 +4587,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Show an encouraging line at the top of the Tasks page, changing every minute."
-          }
-        }
-      }
-    },
-    "在所有窗口最上层显示正在进行的任务和今天的习惯（分两组）。「第一次打开电脑」指每天第一次启动、唤醒或解锁这台 Mac，需要 Deadliner 正在运行或已设为开机自启。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Shows active tasks and today's habits (in two groups) above all windows. “First time you open the computer” means the first launch, wake or unlock of this Mac each day; Deadliner must be running or set to open at login."
           }
         }
       }
@@ -4915,16 +4807,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Copy Share Link"
-          }
-        }
-      }
-    },
-    "复制分享链接或添加到日历": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Copy a share link or add to Calendar"
           }
         }
       }
@@ -5490,7 +5372,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Export or import a full backup in the same format as the phone."
+            "value": "Export or import a full backup in the phone's format."
           }
         }
       }
@@ -5531,16 +5413,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Up to %lld tasks will share their IDs, titles, deadlines, status, and the first 40 characters of each note."
-          }
-        }
-      }
-    },
-    "将开始新对话，关闭自动读取和静默添加。旧对话会保留在本机。下次聊天会把已保存的用户画像和碎片记忆发送给新服务，可先到记忆管理检查。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This starts a new chat and turns off automatic reads and silent additions. Old conversations stay on this device. Your next chat will send your saved profile and memory fragments to the new service. Review them in Memory first."
           }
         }
       }
@@ -5631,16 +5503,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Tool failed: %@"
-          }
-        }
-      }
-    },
-    "工具结果回传失败：%@": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Couldn't send tool results: %@"
           }
         }
       }
@@ -6292,7 +6154,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Average per session %@"
+            "value": "Avg. session %@"
           }
         }
       }
@@ -6302,7 +6164,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Average per session —"
+            "value": "Avg. session —"
           }
         }
       }
@@ -6975,16 +6837,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Open Deadliner and show the New Task window."
-          }
-        }
-      }
-    },
-    "打开任务或习惯，在「专注」中开始。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Open a task or habit and start from “Focus”."
           }
         }
       }
@@ -8873,16 +8725,6 @@
         }
       }
     },
-    "未命名": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Untitled"
-          }
-        }
-      }
-    },
     "未完成": {
       "localizations": {
         "en": {
@@ -8909,26 +8751,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Task %@ not found"
-          }
-        }
-      }
-    },
-    "未指定": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Not specified"
-          }
-        }
-      }
-    },
-    "未知日期": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Unknown date"
           }
         }
       }
@@ -9315,7 +9137,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Review & Add…"
+            "value": "Review…"
           }
         }
       }
@@ -9748,16 +9570,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Every check-in day"
-          }
-        }
-      }
-    },
-    "每个执行日": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Every scheduled day"
           }
         }
       }
@@ -10389,16 +10201,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Clear"
-          }
-        }
-      }
-    },
-    "清空对话，开始新的会话（记忆保留）": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Clear the chat and start a new session (memory is kept)"
           }
         }
       }
@@ -11929,16 +11731,6 @@
         }
       }
     },
-    "调整专注时长": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Adjust Focus Duration"
-          }
-        }
-      }
-    },
     "调整时长…": {
       "localizations": {
         "en": {
@@ -12473,16 +12265,6 @@
         }
       }
     },
-    "这个任务没有截止时间，无法放进日历": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This task has no deadline and can't be added to the calendar"
-          }
-        }
-      }
-    },
     "这个任务没有有效的截止时间": {
       "localizations": {
         "en": {
@@ -12894,7 +12676,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sync tasks, habits and focus records with your phone over WebDAV."
+            "value": "Sync tasks, habits and focus with your phone via WebDAV."
           }
         }
       }
@@ -13347,6 +13129,2777 @@
           "stringUnit": {
             "state": "translated",
             "value": "The times of this task were changed elsewhere while you were editing. Cancel and reopen it to edit the times"
+          }
+        }
+      }
+    },
+    "截止时间已在别处改动，请看过新的时间后再确认": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The deadline was changed elsewhere. Check the new time, then confirm again."
+          }
+        }
+      }
+    },
+    "这条子任务已在别处删除，刚才的修改没有保存": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This subtask was deleted elsewhere. Your change wasn't saved."
+          }
+        }
+      }
+    },
+    "已延期到 %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Postponed to %@"
+          }
+        }
+      }
+    },
+    "添加到日历…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add to Calendar…"
+          }
+        }
+      }
+    },
+    "保存并添加到日历…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save and Add to Calendar…"
+          }
+        }
+      }
+    },
+    "所选的日历已不能写入，请重新选择": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The selected calendar can no longer be edited. Choose another one."
+          }
+        }
+      }
+    },
+    "无法添加到日历": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't Add to Calendar"
+          }
+        }
+      }
+    },
+    "结束时间不能早于开始时间": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The end time can't be before the start time"
+          }
+        }
+      }
+    },
+    "无": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "None"
+          }
+        }
+      }
+    },
+    "这个提醒时间已经过去，不会再提醒": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This reminder time has already passed, so there will be no reminder"
+          }
+        }
+      }
+    },
+    "只在日历里新建一个事件。之后修改任务，日历里的事件不会跟着变。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This creates a new event in Calendar. Later changes to the task won't update the event."
+          }
+        }
+      }
+    },
+    "事件开始时": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "At time of event"
+          }
+        }
+      }
+    },
+    "提前 1 小时": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 hour before"
+          }
+        }
+      }
+    },
+    "提前 1 天": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 day before"
+          }
+        }
+      }
+    },
+    "提前 %lld 分钟": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld minutes before"
+          }
+        }
+      }
+    },
+    "自定义延期": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Custom Postpone"
+          }
+        }
+      }
+    },
+    "请输入 1～%lld 小时": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter 1 to %lld hours"
+          }
+        }
+      }
+    },
+    "请输入 1～%lld 天": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter 1 to %lld days"
+          }
+        }
+      }
+    },
+    "原截止": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Current deadline"
+          }
+        }
+      }
+    },
+    "延后至": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New deadline"
+          }
+        }
+      }
+    },
+    "延后的时间也已经过去，任务仍是逾期": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The new deadline has also passed, so the task is still overdue"
+          }
+        }
+      }
+    },
+    "子任务进度": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Subtask progress"
+          }
+        }
+      }
+    },
+    "已完成 %lld 项": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld completed"
+          }
+        }
+      }
+    },
+    "已展开": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Expanded"
+          }
+        }
+      }
+    },
+    "已收起": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Collapsed"
+          }
+        }
+      }
+    },
+    "确定要删除子任务「%@」吗？": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete the subtask “%@”?"
+          }
+        }
+      }
+    },
+    "点按修改": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Click to edit"
+          }
+        }
+      }
+    },
+    "已归档的任务（%lld）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Archived tasks (%lld)"
+          }
+        }
+      }
+    },
+    "已归档的习惯（%lld）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Archived habits (%lld)"
+          }
+        }
+      }
+    },
+    "点击恢复或删除": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Click to restore or delete"
+          }
+        }
+      }
+    },
+    "延期、放弃、归档、分享或删除": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Postpone, abandon, archive, share or delete"
+          }
+        }
+      }
+    },
+    "只看分类": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Showing only"
+          }
+        }
+      }
+    },
+    "全部显示": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show All"
+          }
+        }
+      }
+    },
+    "不再筛选「%@」": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove “%@” from the filter"
+          }
+        }
+      }
+    },
+    "已保存「%@」": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saved “%@”"
+          }
+        }
+      }
+    },
+    "在全部习惯中查看": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show in All Habits"
+          }
+        }
+      }
+    },
+    "%lld 个结果": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Results: %lld"
+          }
+        }
+      }
+    },
+    "已取消归档「%@」": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unarchived “%@”"
+          }
+        }
+      }
+    },
+    "已恢复习惯「%@」": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restored the habit “%@”"
+          }
+        }
+      }
+    },
+    "搜索范围": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Search Scope"
+          }
+        }
+      }
+    },
+    "读取内容失败，结果可能不完整：%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't read everything, results may be incomplete: %@"
+          }
+        }
+      }
+    },
+    "在灵感、任务、习惯和归档里一起查找": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Search ideas, tasks, habits, and the archive together"
+          }
+        }
+      }
+    },
+    "标题和备注都会查找。输入多个词时用空格分开，只列出每个词都包含的内容。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Titles and notes are both searched. Separate words with spaces to find items that contain all of them."
+          }
+        }
+      }
+    },
+    "搜索全部内容": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Search Everything"
+          }
+        }
+      }
+    },
+    "输入关键词": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Type to search"
+          }
+        }
+      }
+    },
+    "清除关键词": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear Search"
+          }
+        }
+      }
+    },
+    "没有找到「%@」": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No results for “%@”"
+          }
+        }
+      }
+    },
+    "当前范围里没有匹配的内容。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nothing matches in this scope."
+          }
+        }
+      }
+    },
+    "试试换个关键词，或减少几个词。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Try another keyword or fewer words."
+          }
+        }
+      }
+    },
+    "在全部内容里有 %lld 个结果，点这里查看": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show results from everywhere (%lld)"
+          }
+        }
+      }
+    },
+    "归档于 %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Archived %@"
+          }
+        }
+      }
+    },
+    "今天要打卡": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Due today"
+          }
+        }
+      }
+    },
+    "今天不用打卡": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not due today"
+          }
+        }
+      }
+    },
+    "清单": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Active"
+          }
+        }
+      }
+    },
+    "归档了 %lld 个任务 · %lld 个习惯": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Archived · Tasks %1$lld · Habits %2$lld"
+          }
+        }
+      }
+    },
+    "没有找到匹配的归档内容": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No matching archived items"
+          }
+        }
+      }
+    },
+    "归档时间": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Archived Within"
+          }
+        }
+      }
+    },
+    "没有归档的任务": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No archived tasks"
+          }
+        }
+      }
+    },
+    "最近 %lld 天归档的任务里没有匹配的": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No matching tasks archived in the last %lld days."
+          }
+        }
+      }
+    },
+    "最近 %lld 天没有归档任务": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No tasks archived in the last %lld days."
+          }
+        }
+      }
+    },
+    "显示更早归档的 %lld 个匹配任务": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show older matches (%lld)"
+          }
+        }
+      }
+    },
+    "显示更早归档的 %lld 个任务": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show older tasks (%lld)"
+          }
+        }
+      }
+    },
+    "还没开始，明天第一次打卡": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not started, first check-in tomorrow"
+          }
+        }
+      }
+    },
+    "还没开始，%lld 天后第一次打卡": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not started, first check-in in %lld days"
+          }
+        }
+      }
+    },
+    "今天不用打卡，之后也没有打卡日": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not due today, no check-in days left"
+          }
+        }
+      }
+    },
+    "今天不用打卡，下次是明天": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not due today, next is tomorrow"
+          }
+        }
+      }
+    },
+    "今天不用打卡，下次在 %lld 天后": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not due today, next in %lld days"
+          }
+        }
+      }
+    },
+    "打卡日期已过": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The check-in date has passed"
+          }
+        }
+      }
+    },
+    "复习日期都已过": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All review dates have passed"
+          }
+        }
+      }
+    },
+    "今天不用复习，下次是明天": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No review today, next is tomorrow"
+          }
+        }
+      }
+    },
+    "今天不用复习，下次在 %lld 天后": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No review today, next in %lld days"
+          }
+        }
+      }
+    },
+    "%lld 个习惯": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Habits: %lld"
+          }
+        }
+      }
+    },
+    "%lld / %lld 个习惯": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Habits: %1$lld / %2$lld"
+          }
+        }
+      }
+    },
+    "按分类筛选": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Filter by category"
+          }
+        }
+      }
+    },
+    "多选习惯（也可以按住 ⌘ 点按卡片）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Select multiple habits (or ⌘-click cards)"
+          }
+        }
+      }
+    },
+    "确定要删除选中的 %lld 个习惯吗？": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete the selected habits (%lld)?"
+          }
+        }
+      }
+    },
+    "显示范围": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "View"
+          }
+        }
+      }
+    },
+    "筛选的分类里，这一天没有需要打卡的习惯": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No habits in the selected categories need a check-in on this day"
+          }
+        }
+      }
+    },
+    "这一天不用打卡的习惯": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Habits not due on this day"
+          }
+        }
+      }
+    },
+    "还有 %lld 个习惯这一天不用打卡，查看全部习惯": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Habits not due on this day: %lld. Show All Habits"
+          }
+        }
+      }
+    },
+    "筛选的分类里没有习惯": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No habits in the selected categories"
+          }
+        }
+      }
+    },
+    "还没有习惯，点工具栏的「+」新建": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No habits yet. Click + in the toolbar to create one."
+          }
+        }
+      }
+    },
+    "选中的习惯都已经打过卡": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The selected habits are already checked in"
+          }
+        }
+      }
+    },
+    "已为 %lld 个习惯打卡，另有 %lld 个已经打过": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checked in: %1$lld, already done: %2$lld"
+          }
+        }
+      }
+    },
+    "已为 %lld 个习惯打卡": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Habits checked in: %lld"
+          }
+        }
+      }
+    },
+    "已归档 %lld 个习惯": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Habits archived: %lld"
+          }
+        }
+      }
+    },
+    "已删除 %lld 个习惯": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Habits deleted: %lld"
+          }
+        }
+      }
+    },
+    "有 %lld 个习惯没有处理：": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Some habits were not changed (%lld):"
+          }
+        }
+      }
+    },
+    "打卡 %lld": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check In %lld"
+          }
+        }
+      }
+    },
+    "已经完成的和今天不用打卡的会跳过；计量习惯各记录一次": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Skips habits that are done or not due. Amount-based habits get one entry each."
+          }
+        }
+      }
+    },
+    "归档 %lld": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Archive %lld"
+          }
+        }
+      }
+    },
+    "清除筛选": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear Filters"
+          }
+        }
+      }
+    },
+    "没有符合筛选条件的任务": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No tasks match the filters"
+          }
+        }
+      }
+    },
+    "最近 %lld 天": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Last %lld Days"
+          }
+        }
+      }
+    },
+    "习惯已归档，恢复后才能打卡": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This habit is archived. Restore it to check in."
+          }
+        }
+      }
+    },
+    "这一天不用打卡": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No check-in needed on this day"
+          }
+        }
+      }
+    },
+    "还没到这一天，不能打卡": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This day hasn't come yet, so you can't check in"
+          }
+        }
+      }
+    },
+    "按日期": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "By Date"
+          }
+        }
+      }
+    },
+    "全部习惯": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All Habits"
+          }
+        }
+      }
+    },
+    "「%@」：%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@”: %@"
+          }
+        }
+      }
+    },
+    "点一条记录可以查看详情、调整时长或删除": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Click a record to see its details, adjust its duration, or delete it"
+          }
+        }
+      }
+    },
+    "%lld小时%lld分%lld秒": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lldh %2$lldm %3$llds"
+          }
+        }
+      }
+    },
+    "%lld分%lld秒": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lldm %2$llds"
+          }
+        }
+      }
+    },
+    "%@ · 1 次": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · 1 session"
+          }
+        }
+      }
+    },
+    "%@ · %lld 次": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ · %2$lld sessions"
+          }
+        }
+      }
+    },
+    "任务状态改变，计时随之结束": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The task's status changed, which ended the timer"
+          }
+        }
+      }
+    },
+    "习惯状态改变，计时随之结束": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The habit's status changed, which ended the timer"
+          }
+        }
+      }
+    },
+    "手动结束": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ended manually"
+          }
+        }
+      }
+    },
+    "已删除": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deleted"
+          }
+        }
+      }
+    },
+    "任务 %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tasks %@"
+          }
+        }
+      }
+    },
+    "习惯 %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Habits %@"
+          }
+        }
+      }
+    },
+    "统计方式": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Group by"
+          }
+        }
+      }
+    },
+    "按目标": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "By item"
+          }
+        }
+      }
+    },
+    "按分类": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "By category"
+          }
+        }
+      }
+    },
+    "查看它的全部专注记录": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show all of its focus records"
+          }
+        }
+      }
+    },
+    "查看全部 %lld 项": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show All (%lld)"
+          }
+        }
+      }
+    },
+    "「%@」%@。删除会同步到其他设备；已经完成的任务和习惯打卡不会撤销。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%1$@” %2$@. The deletion will sync to your other devices. Completed tasks and habit check-ins won't be undone."
+          }
+        }
+      }
+    },
+    "专注记录读取失败": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't load focus records"
+          }
+        }
+      }
+    },
+    "专注记录更新失败，显示的是上次的内容": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't update focus records. Showing the last loaded ones"
+          }
+        }
+      }
+    },
+    "全部记录 · %lld 条": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All records · %lld"
+          }
+        }
+      }
+    },
+    "正在加载更早的记录…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Loading earlier records…"
+          }
+        }
+      }
+    },
+    "删除…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete…"
+          }
+        }
+      }
+    },
+    "累计 %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Total %@"
+          }
+        }
+      }
+    },
+    "习惯的专注记录": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Habit Focus Records"
+          }
+        }
+      }
+    },
+    "任务的专注记录": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Task Focus Records"
+          }
+        }
+      }
+    },
+    "查看全部 %lld 条记录…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show All %lld Records…"
+          }
+        }
+      }
+    },
+    "读取失败": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't load"
+          }
+        }
+      }
+    },
+    "这条记录的时长刚在别处改过，请确认后重试": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This record's duration was just changed elsewhere. Check it and try again"
+          }
+        }
+      }
+    },
+    "这条记录已在别处删除": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This record was deleted elsewhere"
+          }
+        }
+      }
+    },
+    "记录已不存在": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This record no longer exists"
+          }
+        }
+      }
+    },
+    "专注记录": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Focus Record"
+          }
+        }
+      }
+    },
+    "计时时的名称": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Name when recorded"
+          }
+        }
+      }
+    },
+    "时长": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Duration"
+          }
+        }
+      }
+    },
+    "分": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "min"
+          }
+        }
+      }
+    },
+    "秒": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "sec"
+          }
+        }
+      }
+    },
+    "只能改短，最多 %@。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You can only shorten it, to at most %@."
+          }
+        }
+      }
+    },
+    "结束原因": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "How it ended"
+          }
+        }
+      }
+    },
+    "归属日期": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Counts toward"
+          }
+        }
+      }
+    },
+    "当时打卡数量": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Amount checked in"
+          }
+        }
+      }
+    },
+    "删除记录…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete Record…"
+          }
+        }
+      }
+    },
+    "未知": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unknown"
+          }
+        }
+      }
+    },
+    "结束时完成了任务": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ended by completing the task"
+          }
+        }
+      }
+    },
+    "结束时打了卡": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ended with a check-in"
+          }
+        }
+      }
+    },
+    "这次专注记录已经删除，不能再打卡": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This focus record was deleted, so it can't be checked in."
+          }
+        }
+      }
+    },
+    "习惯已删除，不能打卡": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The habit was deleted, so it can't be checked in."
+          }
+        }
+      }
+    },
+    "习惯已归档，不能打卡": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The habit is archived, so it can't be checked in."
+          }
+        }
+      }
+    },
+    "%@已经打过卡，不用再打": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Already checked in for %@."
+          }
+        }
+      }
+    },
+    "这个周期的目标已经达成，不用再打卡": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The goal for this period is already met."
+          }
+        }
+      }
+    },
+    "%@不需要为这个习惯打卡": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No check-in is due on %@."
+          }
+        }
+      }
+    },
+    "%@还没有到，请检查系统时间": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ is still in the future. Check your system time."
+          }
+        }
+      }
+    },
+    "那一天不需要为这个习惯打卡": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No check-in is due on that day."
+          }
+        }
+      }
+    },
+    "习惯刚刚有改动，请核对后重新打卡": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The habit just changed. Review it and check in again."
+          }
+        }
+      }
+    },
+    "数量太大了": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "That number is too large."
+          }
+        }
+      }
+    },
+    "请输入大于 0 的整数": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter a whole number greater than 0."
+          }
+        }
+      }
+    },
+    "为本轮打卡": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check In for This Session"
+          }
+        }
+      }
+    },
+    "打卡数量": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check-in amount"
+          }
+        }
+      }
+    },
+    "打卡会记到开始专注的那天：%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Counts for the day the session started: %@"
+          }
+        }
+      }
+    },
+    "打卡记在 %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checked in for %@"
+          }
+        }
+      }
+    },
+    "专注的目标": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Focus target"
+          }
+        }
+      }
+    },
+    "清除搜索": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear Search"
+          }
+        }
+      }
+    },
+    "刚才选的目标已不能开始专注，请重新选择": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "That item can no longer be focused on. Choose another one."
+          }
+        }
+      }
+    },
+    "没有进行中的习惯": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No active habits"
+          }
+        }
+      }
+    },
+    "选择任务或习惯，开始专注": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose a task or habit and start focusing"
+          }
+        }
+      }
+    },
+    "其他时长…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Other Duration…"
+          }
+        }
+      }
+    },
+    "开始专注…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start Focus…"
+          }
+        }
+      }
+    },
+    "每日专注": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Daily focus"
+          }
+        }
+      }
+    },
+    "每周专注": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Weekly focus"
+          }
+        }
+      }
+    },
+    "每月专注": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Monthly focus"
+          }
+        }
+      }
+    },
+    "近 4 周": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Last 4 weeks"
+          }
+        }
+      }
+    },
+    "习惯已归档或删除，不能打卡": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The habit was archived or deleted, so it can't be checked in."
+          }
+        }
+      }
+    },
+    "已打卡 %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checked in %@"
+          }
+        }
+      }
+    },
+    "当前进度 %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Progress %@"
+          }
+        }
+      }
+    },
+    "启用后可以在 Lifi 对话窗口（⌘L）中让 AI 安排任务、建立习惯、回答关于任务的问题，并在快速添加中使用 AI 识别、把灵感整理成任务或习惯。只会连接下面填写的服务。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "When enabled, you can ask AI in the Lifi chat window (⌘L) to plan tasks, set up habits and answer questions about your tasks, use AI recognition in Quick Add, and turn ideas into tasks or habits. Only the service below is contacted."
+          }
+        }
+      }
+    },
+    "与安卓相同：从一段文字中识别任务（快速添加的「AI 识别」和灵感的「AI 整理」）时，这段话会附在原文之前，例如「默认截止时间为当天 23:59」「课程名放在标题开头」。留空则不附加。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Like on Android: when AI recognizes tasks from a piece of text (“AI Recognize” in Quick Add, or turning an idea into a task or habit with AI), this text is placed before it, e.g. “Default deadline is 23:59 that day” or “Put the course name at the start of the title”. Leave empty to add nothing."
+          }
+        }
+      }
+    },
+    "重复": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Repeat"
+          }
+        }
+      }
+    },
+    "周末": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Weekends"
+          }
+        }
+      }
+    },
+    "待确认": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not sure"
+          }
+        }
+      }
+    },
+    "去掉「%@」": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove “%@”"
+          }
+        }
+      }
+    },
+    "去掉重复，改成任务": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove the repeat and make it a task"
+          }
+        }
+      }
+    },
+    "识别得没有把握，请点开确认": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This might be wrong. Click to confirm"
+          }
+        }
+      }
+    },
+    "记灵感": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New Idea"
+          }
+        }
+      }
+    },
+    "记灵感…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New Idea…"
+          }
+        }
+      }
+    },
+    "按回车保存，⌥回车换行": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Return saves, ⌥Return adds a line"
+          }
+        }
+      }
+    },
+    "AI 整理成任务": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turn into Task with AI"
+          }
+        }
+      }
+    },
+    "AI 整理成习惯": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Turn into Habit with AI"
+          }
+        }
+      }
+    },
+    "直接整理": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continue Without AI"
+          }
+        }
+      }
+    },
+    "原文": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Original text"
+          }
+        }
+      }
+    },
+    "AI 正在提取名称、截止时间和备注…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI is finding the name, deadline and notes…"
+          }
+        }
+      }
+    },
+    "AI 正在提取名称、重复、目标和提醒…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI is finding the name, repeat, goal and reminder…"
+          }
+        }
+      }
+    },
+    "原文会发送到「设置 → Lifi AI」中填写的服务。填好后由你核对，保存后灵感才移出列表。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The original text is sent to the service set in “Settings → Lifi AI”. You review the result, and the idea leaves the list only after you save."
+          }
+        }
+      }
+    },
+    "灵感原样保留在列表中。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The idea is still in the list, unchanged."
+          }
+        }
+      }
+    },
+    "灵感已在别处修改、整理或删除，没有使用 AI 的结果。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The idea was changed, sorted or deleted elsewhere, so the AI result wasn't used."
+          }
+        }
+      }
+    },
+    "AI 服务或对话已更改，没有使用这次的结果。请重试。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The AI service or conversation changed, so this result wasn't used. Please try again."
+          }
+        }
+      }
+    },
+    "由 AI 根据灵感填写，请核对后保存。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Filled in by AI from your idea. Check it before you save."
+          }
+        }
+      }
+    },
+    "AI 从原文里识别出好几件事，没有替你选。下面按原文填好，请补充时间；想分开记，可以取消后逐条整理。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI found several things in the text and didn't pick one. The form has the original text, so add the time yourself. To keep them separate, cancel and sort them one by one."
+          }
+        }
+      }
+    },
+    "AI 没有识别出可用的内容。下面按原文填好，请补充后保存。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI didn't find anything to use. The form has the original text. Fill in the rest, then save."
+          }
+        }
+      }
+    },
+    "AI 识别到单位、起止日期或特殊的重复方式，但没有填进来，请对照原文补充。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI found a unit, start or end date, or special repeat that isn't filled in here. Compare with the original text and add it."
+          }
+        }
+      }
+    },
+    "AI 给出的截止时间无法识别，请对照原文设置。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The deadline from AI couldn't be read. Compare with the original text and set it."
+          }
+        }
+      }
+    },
+    "当前构建未包含 Lifi，请安装包含 Lifi 的版本。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This build doesn't include Lifi. Install a version that does."
+          }
+        }
+      }
+    },
+    "API Key 无效或没有访问权限，请检查设置。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The API key is invalid or doesn't have access. Check your settings."
+          }
+        }
+      }
+    },
+    "请求过于频繁，自动重试后仍未成功，请稍后再试。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Too many requests. Automatic retries didn't succeed either. Try again later."
+          }
+        }
+      }
+    },
+    "请求超时，请检查网络后重试。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The request timed out. Check your network and try again."
+          }
+        }
+      }
+    },
+    "暂时无法连接模型服务，请检查网络和模型设置。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Can't reach the AI service right now. Check your network and AI settings."
+          }
+        }
+      }
+    },
+    "本轮已停止；已经提交的操作会保留。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stopped. Changes that were already made are kept."
+          }
+        }
+      }
+    },
+    "上次运行已中断；已提交操作不会重复执行，请重新发起请求。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The last run was interrupted. Changes already made won't be repeated. Send your request again."
+          }
+        }
+      }
+    },
+    "本次请求或确认已过期，请重新发起。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This request or confirmation has expired. Send it again."
+          }
+        }
+      }
+    },
+    "上一轮仍在运行，请等待完成或先停止。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The previous request is still running. Wait for it to finish or stop it first."
+          }
+        }
+      }
+    },
+    "工具参数连续失败，本轮已停止；已完成的操作会保留。请检查参数后重新发起。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lifi's actions kept failing, so this request was stopped. Completed changes are kept. Rephrase it and send it again."
+          }
+        }
+      }
+    },
+    "本轮已达到执行限制；已完成的操作会保留，请拆分请求后重试。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This request reached the limit for one run. Completed changes are kept. Split it into smaller requests and try again."
+          }
+        }
+      }
+    },
+    "模型返回了无法处理的结果，请重新尝试或检查模型配置。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The model returned a result Lifi can't use. Try again or check your AI settings."
+          }
+        }
+      }
+    },
+    "模型服务暂时不可用，自动重试后仍未成功，请稍后再试。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The AI service is unavailable. Automatic retries didn't succeed either. Try again later."
+          }
+        }
+      }
+    },
+    "月度分析失败，请检查配置或稍后重试": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The monthly analysis failed. Check your settings or try again later"
+          }
+        }
+      }
+    },
+    "AI 服务没有接受这次请求，请检查模型 ID 和服务地址。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The AI service rejected this request. Check the model ID and service address."
+          }
+        }
+      }
+    },
+    "AI 服务的账户余额不足，请充值后再试。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your AI service account is out of credit. Top it up and try again."
+          }
+        }
+      }
+    },
+    "找不到这个 AI 服务或模型，请检查服务地址和模型 ID。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Can't find this AI service or model. Check the service address and model ID."
+          }
+        }
+      }
+    },
+    "AI 服务返回错误（HTTP %@），请检查设置后重试。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The AI service returned an error (HTTP %@). Check your settings and try again."
+          }
+        }
+      }
+    },
+    "这次处理没有完成，请重试。（%@）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This request didn't finish. Try again. (%@)"
+          }
+        }
+      }
+    },
+    "这次处理没有完成，请重试。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This request didn't finish. Try again."
+          }
+        }
+      }
+    },
+    "请求过于频繁，请稍后再试。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Too many requests. Try again later."
+          }
+        }
+      }
+    },
+    "AI 服务暂时不可用，请稍后再试。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The AI service is unavailable. Try again later."
+          }
+        }
+      }
+    },
+    "网络暂时不可用，正在重试…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The network is unavailable. Retrying…"
+          }
+        }
+      }
+    },
+    "%@ 正在处理…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ is working…"
+          }
+        }
+      }
+    },
+    "已失效": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Expired"
+          }
+        }
+      }
+    },
+    "已添加": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Added"
+          }
+        }
+      }
+    },
+    "重新处理": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Try Again"
+          }
+        }
+      }
+    },
+    "用上一句话再发一次": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Send your last message again"
+          }
+        }
+      }
+    },
+    "已经添加或修改的内容会保留，不会自动再添加一遍。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Items already added or changed are kept and won't be added again automatically."
+          }
+        }
+      }
+    },
+    "（第 %lld 次处理这条请求。已经添加或修改成功的内容不要重复；没有添加的草案已经作废，需要时请重新给出。）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "(This is attempt %lld at this request. Don't repeat anything already added or changed. Drafts that weren't added are void; propose them again if needed.)"
+          }
+        }
+      }
+    },
+    "没有添加的草案在重新打开应用、开始新对话或重新处理后失效。需要时请再发一次。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drafts you didn't add expire when you reopen the app, start a new chat or try again. Send your request again if you need them."
+          }
+        }
+      }
+    },
+    "备注：%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Notes: %@"
+          }
+        }
+      }
+    },
+    "开始：": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Starts: "
+          }
+        }
+      }
+    },
+    " · 每次记录 %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": " · %@ each time"
+          }
+        }
+      }
+    },
+    "回到最新": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jump to Latest"
+          }
+        }
+      }
+    },
+    "滚到最新的内容，并继续跟随": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scroll to the latest message and keep following"
+          }
+        }
+      }
+    },
+    "对话历史": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chat History"
+          }
+        }
+      }
+    },
+    "对话历史 · %lld": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chat History · %lld"
+          }
+        }
+      }
+    },
+    "查看以前的对话": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "See past chats"
+          }
+        }
+      }
+    },
+    "全部清空…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear All…"
+          }
+        }
+      }
+    },
+    "还没有历史对话。开始新对话时，上一段会留在这里。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No past chats yet. When you start a new chat, the previous one is kept here."
+          }
+        }
+      }
+    },
+    "保留最近 %lld 段，只能查看。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keeps your last %lld chats, view only."
+          }
+        }
+      }
+    },
+    "删除这段对话": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete this chat"
+          }
+        }
+      }
+    },
+    "删除这段对话？": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete this chat?"
+          }
+        }
+      }
+    },
+    "「%@」会从对话历史中删除，不能恢复。对话里添加过的任务和习惯不受影响。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@” will be deleted from Chat History. This can't be undone. Tasks and habits added from it aren't affected."
+          }
+        }
+      }
+    },
+    "清空全部对话历史？": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear all chat history?"
+          }
+        }
+      }
+    },
+    "历史对话 · 只读": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Past chat · view only"
+          }
+        }
+      }
+    },
+    "返回当前对话": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Back to Current Chat"
+          }
+        }
+      }
+    },
+    "开始新的对话，当前这段存进对话历史（记忆保留）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start a new chat. This one moves to Chat History (memory is kept)"
+          }
+        }
+      }
+    },
+    "对话记录": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chats"
+          }
+        }
+      }
+    },
+    "清空对话记录…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear Chats…"
+          }
+        }
+      }
+    },
+    "清空全部对话记录？": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear all chats?"
+          }
+        }
+      }
+    },
+    "当前对话、对话历史和没发出去的文字都会删除，不能恢复。记忆和添加过的任务、习惯不受影响。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The current chat, chat history and any unsent text will be deleted. This can't be undone. Memory and the tasks and habits you added aren't affected."
+          }
+        }
+      }
+    },
+    "当前对话和最近 %lld 段历史对话保存在这台 Mac 上，不会同步，也不包含在备份里。历史对话只能查看，不会再发给 AI 服务。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The current chat and your last %lld past chats are stored on this Mac. They don't sync and aren't included in backups. Past chats are view only and are never sent to the AI service again."
+          }
+        }
+      }
+    },
+    "将开始新对话，关闭自动读取和静默添加。旧对话会存进本机的对话历史，只能查看，不会发给新服务。下次聊天会把已保存的用户画像和碎片记忆发送给新服务，可先到记忆管理检查。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This starts a new chat and turns off automatic reads and silent additions. The old chat moves to Chat History on this Mac, view only, and isn't sent to the new service. Your next chat will send your saved profile and memory fragments to the new service. Review them in Memory first."
+          }
+        }
+      }
+    },
+    "%lld 条消息": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Messages: %lld"
+          }
+        }
+      }
+    },
+    "%lld 段历史对话会被删除，不能恢复。当前对话和添加过的任务、习惯不受影响。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Past chats to delete: %lld. This can't be undone. The current chat and the tasks and habits you added aren't affected."
+          }
+        }
+      }
+    },
+    "在所有窗口最上层显示正在进行的任务和今天的习惯（分两组）。「第一次打开电脑」指每天第一次启动、唤醒或解锁这台 Mac，需要 Deadliner 正在运行。可以在「通用」中开启「登录时打开 Deadliner」，这样登录后就会弹出。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shows active tasks and today's habits (in two groups) above all windows. “First time you open the computer” means the first launch, wake or unlock of this Mac each day, and Deadliner must be running. Turn on “Open Deadliner at login” in General to see it right after you log in."
+          }
+        }
+      }
+    },
+    "忽略": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ignore"
+          }
+        }
+      }
+    },
+    "通用": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "General"
+          }
+        }
+      }
+    },
+    "登录这台 Mac 时是否自动打开。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Whether Deadliner opens when you log in to this Mac."
+          }
+        }
+      }
+    },
+    "启动": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Startup"
+          }
+        }
+      }
+    },
+    "登录时打开 Deadliner": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Deadliner at login"
+          }
+        }
+      }
+    },
+    "登录这台 Mac 后自动打开 Deadliner，重启后同步和提醒会自己恢复。自动打开时不弹出主窗口，可以从菜单栏或程序坞打开。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deadliner opens by itself after you log in to this Mac, so sync and reminders resume after a restart. The main window stays closed; open it from the menu bar or the Dock."
+          }
+        }
+      }
+    },
+    "系统还没有允许 Deadliner 在登录时打开。请到「系统设置 → 通用 → 登录项」中打开它。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS hasn't allowed Deadliner to open at login yet. Turn it on in System Settings → General → Login Items."
+          }
+        }
+      }
+    },
+    "系统没有接受这个设置，请稍后再试。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS didn't accept this setting. Try again later."
+          }
+        }
+      }
+    },
+    "设置失败：%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't change the setting: %@"
+          }
+        }
+      }
+    },
+    "到期和习惯提醒由 Core 计算，与手机一致；临近提醒默认提前 1 天，可以改成提前几小时或几天（只在这台 Mac 上）。23:59 截止的任务原本在午夜前后提醒，开启后改在白天时间提醒（临近提醒移到它所在那天的白天）。同一时刻的多条任务提醒会合并成一条。习惯提醒会提前排好，退出 Deadliner 后也照常弹出；习惯和任务不多时能排到几周后，多时只有几天。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Due and habit reminders are computed by Core, the same as on the phone. The due-soon reminder defaults to 1 day ahead and can be changed to a number of hours or days (this Mac only). Tasks due at 23:59 would normally be reminded around midnight; when on, they're reminded during the day instead (the due-soon reminder moves to the daytime of that day). Several task reminders at the same moment are combined into one. Habit reminders are scheduled ahead, so they still appear after you quit Deadliner: several weeks ahead if you have few habits and tasks, or just a few days if you have many."
+          }
+        }
+      }
+    },
+    "请选择时间，或点「不设时间」": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pick a time or click “No time”"
+          }
+        }
+      }
+    },
+    "任务已保存。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The task is saved."
+          }
+        }
+      }
+    },
+    "请选择日历": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose a calendar"
+          }
+        }
+      }
+    },
+    "完成于 %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Completed %@"
+          }
+        }
+      }
+    },
+    "%@ 1 次": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 1 time"
+          }
+        }
+      }
+    },
+    "已归档的任务": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Archived tasks"
+          }
+        }
+      }
+    },
+    "已归档的习惯": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Archived habits"
+          }
+        }
+      }
+    },
+    "分类详情": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Category Details"
+          }
+        }
+      }
+    },
+    "浮光关闭": {
+      "extractionState": "extracted_with_value",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Off"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "new",
+            "value": "关闭"
           }
         }
       }

@@ -315,10 +315,10 @@ struct OverviewFocusBarsCard: View {
                     if let hovered, let date = OverviewDates.date(hovered.start) {
                         RuleMark(x: .value("日期", date, unit: unit == .day ? .day : .month))
                             .foregroundStyle(.clear)
-                            .annotation(position: .top, spacing: 0, overflowResolution: .init(x: .fit(to: .chart), y: .disabled)) {
+                            .annotation(position: .top, spacing: 0, overflowResolution: .init(x: .fit(to: .chart), y: .fit(to: .chart))) {
                                 OverviewHoverBubble(
                                     title: OverviewDates.label(hovered.start, unit == .day ? String(localized: "M月d日") : String(localized: "yyyy年M月")),
-                                    lines: [FocusTexts.duration(hovered.seconds)])
+                                    lines: hovered.hoverLines)
                             }
                     }
                 }
@@ -340,12 +340,7 @@ struct OverviewFocusBarsCard: View {
                             }
                     }
                 }
-                .chartYAxis {
-                    AxisMarks { value in
-                        AxisGridLine()
-                        AxisValueLabel { if let minutes = value.as(Double.self) { Text(FocusTexts.compact(Int(minutes * 60))) } }
-                    }
-                }
+                .focusYAxis(points)
                 .chartXAxis {
                     AxisMarks(values: .stride(by: unit == .day ? .day : .month, count: stride)) { value in
                         AxisGridLine()

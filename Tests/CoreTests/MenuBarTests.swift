@@ -69,6 +69,20 @@ final class MenuBarSummaryTests: XCTestCase {
         XCTAssertEqual(PanelSection.encode([.tasks, .sync]), "tasks,sync")
     }
 
+    /// 横向专注图的星期不折行：英文三个字母与一个字符的行一样高。
+    @MainActor
+    func testHorizontalFocusChartKeepsWeekdaysOnOneLine() {
+        func height(_ labels: [String]) -> CGFloat {
+            var summary = MenuBarSummary()
+            summary.focusDays = labels.map { .init(label: $0, seconds: 1800) }
+            return NSHostingView(rootView: MenuBarPanelContent(summary: summary, style: .list, sections: [.focusChart], syncStatus: .idle, now: now,
+                                                               focusOrientation: .horizontal)).fittingSize.height
+        }
+        let single = height(["1", "2", "3", "4", "5", "6", "7"])
+        XCTAssertEqual(height(["Sat", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri"]), single, accuracy: 0.5)
+        XCTAssertEqual(height(["六", "日", "一", "二", "三", "四", "五"]), single, accuracy: 0.5)
+    }
+
     /// 菜单栏项目的宽度跟随内容（2026-11-01：关掉尺寸约束后宽度没被设上，图标只显示一半、数字消失）。
     @MainActor
     func testStatusItemLengthFollowsContent() throws {

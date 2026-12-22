@@ -216,7 +216,6 @@ final class FocusTimerTests: XCTestCase {
     /// 计时中、结果和菜单栏面板计时行的截图（编辑器是系统表单，ImageRenderer 画不出来），浅色 / 深色，供人工检查。
     func testRenderTimerSnapshots() async throws {
         let taskId = try makeTask("示例：写周报")
-        timer.selectTask(taskId)
         func save<V: View>(_ view: V, _ name: String, width: CGFloat, height: CGFloat) throws {
             for scheme in [ColorScheme.light, .dark] {
                 // 原生按钮不能用 ImageRenderer 截取，否则计时行只显示黄色占位图。
@@ -252,6 +251,7 @@ final class FocusTimerTests: XCTestCase {
         let hosting = NSHostingView(rootView: view)
         hosting.frame = NSRect(origin: .zero, size: size)
         let window = NSWindow(contentRect: hosting.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.animationBehavior = .none
         window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
         window.contentView = hosting
         window.setFrameOrigin(NSPoint(x: -10_000, y: -10_000))
@@ -272,6 +272,16 @@ final class FocusTimerTests: XCTestCase {
         XCTAssertEqual(FocusTimerStore.clock(3600 + 5 * 60 + 9), "1:05:09")
         XCTAssertNil(FocusTimerStore.message(for: "APPLIED"))
         XCTAssertEqual(FocusTimerStore.message(for: "TIMER_ALREADY_ACTIVE"), localizedExpectation("已经有一个正在进行的专注，请先结束它", "A focus session is already running. End it first."))
+    }
+
+    /// 专注满 10 小时后多一位数字，进度环里的时间不能折行。
+    func testLongClockStaysOnOneLine() {
+        func height(_ seconds: Int) -> CGFloat { NSHostingView(rootView: FocusRingClock(seconds: seconds).frame(width: 170)).fittingSize.height }
+        let line = height(60)
+        // 10 小时以内是原字号；再长就缩小，行高只会变矮，折行才会变高。
+        XCTAssertEqual(height(9 * 3600 + 3599), line, accuracy: 0.5)
+        XCTAssertLessThan(height(15 * 3600 + 52 * 60 + 20), line)
+        XCTAssertLessThan(height(123 * 3600 + 45 * 60 + 6), line)
     }
 
     private func waitUntil(timeout: TimeInterval = 5, _ condition: @MainActor () -> Bool) async throws {

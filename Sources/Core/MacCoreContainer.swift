@@ -28,6 +28,9 @@ final class MacCoreContainer {
         // Observe local edits that occur before the first reconnect. This installs only
         // connection-local objects. No synchronization, backfill, or network activity on open.
         writes.perform {
+            // Zero freed pages too, so cleared Lifi chats do not remain in the file. Apple's SQLite only
+            // overwrites pages still in use. The setting belongs to the connection, like the triggers below.
+            _ = driver.executeQuery(identifier: nil, sql: "PRAGMA secure_delete = ON", mapper: { $0.next() }, parameters: 0, binders: nil)
             SnapshotWriteProtection.observeLocalEdits(on: driver, deviceId: deviceId)
         }
     }

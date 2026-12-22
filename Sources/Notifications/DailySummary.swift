@@ -99,7 +99,10 @@ enum DailySummary {
             scheduling.commit(id, center: center) {
                 let current = pending.first { $0.identifier == identifier }
                 guard let request else {
-                    if current != nil { center.remove([identifier]) }
+                    if current != nil {
+                        center.remove([identifier])
+                        center.removeDelivered([identifier])
+                    }
                     return
                 }
                 if let current, UserNotificationSink.signature(current) == UserNotificationSink.signature(request) { return }

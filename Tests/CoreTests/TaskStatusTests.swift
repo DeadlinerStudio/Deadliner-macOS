@@ -1,3 +1,4 @@
+import Shared
 import SwiftUI
 import XCTest
 @testable import DeadlinerTestHost
@@ -9,9 +10,7 @@ final class TaskStatusTests: XCTestCase {
             let formatter = DateFormatter()
             formatter.locale = Locale(identifier: "en_US_POSIX")
             formatter.timeZone = timeZone
-            for text in ["2026-03-29T02:30:00", "2026-10-25T02:30:00", "2026-10-25T02:30",
-                         "2026-04-05T01:45:00", "2026-10-04T02:15:00", "2026-03-08T02:31:00",
-                         "2026-11-01T01:30:00", "2024-02-29T23:59:59", "2026-05-04T12:15"] {
+            for text in ["2026-10-25T02:30:00", "2026-10-25T02:30", "2026-04-05T01:45:00", "2026-11-01T01:30:00", "2024-02-29T23:59:59", "2026-05-04T12:15"] {
                 formatter.dateFormat = text.count == 16 ? "yyyy-MM-dd'T'HH:mm" : "yyyy-MM-dd'T'HH:mm:ss"
                 XCTAssertEqual(CoreDates.parseLocal(text, timeZone: timeZone), formatter.date(from: text), "\(zone) \(text)")
             }
@@ -19,6 +18,20 @@ final class TaskStatusTests: XCTestCase {
         for text in ["2026-02-29T10:20:30","2026-05-01T24:61","2026-02-28T1x:22:05","2026-04-31T12:00:00Z",
                      "2026-04-30T12:00:00.1b3Z","2026-12-19T17:61:23.001Z"] {
             XCTAssertNil(CoreDates.parseLocal(text), text)
+        }
+    }
+
+    /// 延期可能正好落在夏令时跳过的那一小时：顺延跳过的时长，与 Core 排提醒的时刻相同，不能当成没有时间。
+    func testSkippedLocalTimesMoveForwardLikeCore() throws {
+        for (zone, text, utc) in [("Europe/Berlin", "2027-03-28T02:30:00", "2027-03-28T01:30:00Z"), ("Europe/Berlin", "2027-03-28T02:30", "2027-03-28T01:30:00Z"),
+                                  ("Europe/Berlin", "2027-03-28T02:30:00.5", "2027-03-28T01:30:00Z"),
+                                  ("Australia/Lord_Howe", "2026-10-04T02:15:00", "2026-10-03T15:45:00Z"),
+                                  ("America/New_York", "2026-03-08T02:31:00", "2026-03-08T07:31:00Z"),
+                                  ("America/Santiago", "2026-09-06T00:10:00", "2026-09-06T04:10:00Z")] {
+            let date = try XCTUnwrap(CoreDates.parseLocal(text, timeZone: XCTUnwrap(TimeZone(identifier: zone))), "\(zone) \(text)")
+            XCTAssertEqual(date, CoreDates.parseInstant(utc), "\(zone) \(text)")
+            let core = try XCTUnwrap(NotificationMetadataPlanner.shared.instant(raw: text, zone: Kotlinx_datetimeTimeZone.companion.of(zoneId: zone)))
+            XCTAssertEqual(date.timeIntervalSince1970.rounded(.down), Double(core.epochSeconds), "\(zone) \(text)")
         }
     }
 

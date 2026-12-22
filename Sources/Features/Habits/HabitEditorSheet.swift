@@ -7,13 +7,18 @@ struct HabitEditorSheet: View {
     var onClose: () -> Void
     /// 保存成功后调用（例如把灵感标记为已整理）。
     var onSaved: (() -> Void)?
+    /// 表单由 AI 从灵感填好时，顶部的说明和原文。
+    var aiNotice: AIFilledNotice?
 
     @State private var draft: HabitDraft
     /// 打开时的内容；没有改动时开始专注会直接关闭窗口（与任务详情一样）。
     private let original: HabitDraft
     @AppStorage(FocusTimerWindow.closeEditorKey) private var closeEditorOnStart = false
     @State private var errorMessage: String?
+    /// 已经保存或删除；连按两次回车时不再保存一份。
+    @State private var finished = false
     @State private var confirmDelete = false
+    @State private var focusRoute: FocusRoute?
     @Environment(\.palette) private var t
 
     init(commands: HabitCommands, categories: [CategoryItem], draft: HabitDraft, onSaved: (() -> Void)? = nil,
@@ -32,6 +37,7 @@ struct HabitEditorSheet: View {
     var body: some View {
         NavigationStack {
             Form {
+                if let aiNotice { Section { aiNotice } }
                 Section {
                     TextField("名称", text: $draft.name, prompt: Text("习惯名称"))
                         .labelsHidden()
@@ -135,7 +141,8 @@ struct HabitEditorSheet: View {
                 }
 
                 if let id = draft.id {
-                    FocusStartSection(targetId: id, isHabit: true) {
+                    FocusStartSection(targetId: id, isHabit: true, route: $focusRoute) { start in
+                        start()
                         // 有未保存的修改时留在窗口里，除非设置了「开始专注后关闭编辑窗口」。
                         if draft == original || closeEditorOnStart { onClose() }
                     }
@@ -170,11 +177,14 @@ struct HabitEditorSheet: View {
         } message: {
             Text("打卡记录会一并删除。启用同步后，删除也会同步到手机。")
         }
+        .focusSheets($focusRoute)
     }
 
     private func perform(_ body: () throws -> Void) {
+        guard !finished else { return }
         do {
             try body()
+            finished = true
             onClose()
         } catch {
             errorMessage = error.localizedDescription
@@ -183,7 +193,7 @@ struct HabitEditorSheet: View {
 }
 
 /// 星期选择的圆形按钮。
-private struct WeekdayToggle: View {
+struct WeekdayToggle: View {
     let title: String
     let isOn: Bool
     var action: () -> Void

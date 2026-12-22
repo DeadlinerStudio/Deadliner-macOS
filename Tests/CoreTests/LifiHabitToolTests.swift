@@ -25,15 +25,15 @@ final class LifiHabitToolTests: XCTestCase {
     /// 确认时看到的目标要与保存的一致：单位、哪几天、一次性日期都要写出来。
     func testHabitSummaryMatchesWhatWillBeSaved() {
         var draft = HabitDraft(name: "阅读")
-        XCTAssertEqual(LifiAssistantView.habitSummary(draft), localizedExpectation("每个执行日 1 次", "Every scheduled day 1 times"))
+        XCTAssertEqual(LifiAssistantView.habitSummary(draft), localizedExpectation("每个打卡日 1 次", "Every check-in day 1 time"))
         draft.trackingMode = .quantity
         draft.targetCount = 20
         draft.unit = localizedExpectation("分钟", "min")
-        XCTAssertEqual(LifiAssistantView.habitSummary(draft), localizedExpectation("每个执行日 20 分钟", "Every scheduled day 20 min"))
+        XCTAssertEqual(LifiAssistantView.habitSummary(draft), localizedExpectation("每个打卡日 20 分钟", "Every check-in day 20 min"))
         draft.weekdaysMask = 0b10101
-        XCTAssertEqual(LifiAssistantView.habitSummary(draft), localizedExpectation("每个执行日 20 分钟 · 每周一、三、五", "Every scheduled day 20 min · Weekly Mon, Wed, Fri"))
+        XCTAssertEqual(LifiAssistantView.habitSummary(draft), localizedExpectation("每个打卡日 20 分钟 · 每周一、三、五", "Every check-in day 20 min · Weekly Mon, Wed, Fri"))
         draft.unit = " "
-        XCTAssertTrue(LifiAssistantView.habitSummary(draft).hasPrefix(localizedExpectation("每个执行日 20 次 · ", "Every scheduled day 20 times · ")))
+        XCTAssertTrue(LifiAssistantView.habitSummary(draft).hasPrefix(localizedExpectation("每个打卡日 20 次 · ", "Every check-in day 20 times · ")))
         draft.scheduleKind = .algorithm
         XCTAssertTrue(LifiAssistantView.habitSummary(draft).hasSuffix(localizedExpectation("复习计划", "Review plan")))
         // 起止日期会一起保存；年份写错也要看得出来。

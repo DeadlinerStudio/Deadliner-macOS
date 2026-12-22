@@ -29,10 +29,15 @@ struct MenuBarPanel: View {
                     completeTask: { id in try? model.taskCommands.toggleComplete(id) },
                     checkHabit: { habit in model.habitList.applyPrimaryAction(habit) },
                     newTask: { model.newTask(); openMain() },
+                    newIdea: { close(); AppDelegate.current?.showQuickCapture() },
                     openMain: openMain,
                     syncNow: { model.sync.syncNow() },
-                    openSettings: { model.page = .settings; openMain() },
-                    quit: { NSApp.terminate(nil) }
+                    openSettings: { model.go(to: .settings); openMain() },
+                    quit: { NSApp.terminate(nil) },
+                    startFocus: {
+                        model.focusTimer.chooseStart()
+                        openFocusWindow()
+                    }
                 )
             )
         }
@@ -41,11 +46,12 @@ struct MenuBarPanel: View {
     /// 正在专注时，面板标题下方的计时行（在面板的玻璃背景之内）。
     private var timerRow: AnyView? {
         guard let running = model.focusTimer.running else { return nil }
-        return AnyView(FocusPanelTimerRow(timer: model.focusTimer, running: running) {
-            close()
-            NSApp.activate(ignoringOtherApps: true)
-            (NSApp.delegate as? AppDelegate)?.openFocusWindowAction?()
-        })
+        return AnyView(FocusPanelTimerRow(timer: model.focusTimer, running: running, open: openFocusWindow))
+    }
+
+    private func openFocusWindow() {
+        close()
+        AppDelegate.current?.showFocusTimer()
     }
 }
 
@@ -54,10 +60,13 @@ struct MenuBarPanelContent: View {
         var completeTask: (String) -> Void
         var checkHabit: (HabitItem) -> Void
         var newTask: () -> Void
+        var newIdea: () -> Void
         var openMain: () -> Void
         var syncNow: () -> Void
         var openSettings: () -> Void
         var quit: () -> Void
+        /// 选择目标开始专注；已有计时在进行时打开计时窗。
+        var startFocus: () -> Void = {}
     }
 
     let summary: MenuBarSummary
@@ -129,6 +138,8 @@ struct MenuBarPanelContent: View {
         case .list:
             VStack(alignment: .leading, spacing: 0) {
                 MenuRow(title: String(localized: "打开 Deadliner"), systemImage: "macwindow", action: actions?.openMain)
+                MenuRow(title: timerRow == nil ? String(localized: "开始专注…") : String(localized: "打开计时窗"), systemImage: "timer",
+                        action: actions?.startFocus)
                 MenuRow(title: String(localized: "立即同步"), systemImage: "arrow.triangle.2.circlepath", shortcut: "⌘R", action: actions?.syncNow)
                 MenuRow(title: String(localized: "设置…"), systemImage: "gearshape", shortcut: "⌘,", action: actions?.openSettings)
                 MenuRow(title: String(localized: "退出 Deadliner"), systemImage: "power", shortcut: "⌘Q", action: actions?.quit)
@@ -137,6 +148,8 @@ struct MenuBarPanelContent: View {
         case .dashboard:
             HStack(spacing: 6) {
                 footerButton(String(localized: "打开"), "macwindow", actions?.openMain)
+                footerButton(String(localized: "专注"), "timer", help: timerRow == nil ? String(localized: "开始专注…") : String(localized: "打开计时窗"),
+                             actions?.startFocus)
                 footerButton(String(localized: "同步"), "arrow.triangle.2.circlepath", actions?.syncNow)
                 footerButton(String(localized: "设置"), "gearshape", actions?.openSettings)
                 Spacer()
@@ -146,12 +159,12 @@ struct MenuBarPanelContent: View {
         }
     }
 
-    private func footerButton(_ title: String, _ icon: String, _ action: (() -> Void)?) -> some View {
+    private func footerButton(_ title: String, _ icon: String, help: String? = nil, _ action: (() -> Void)?) -> some View {
         Button { action?() } label: {
             Label(title, systemImage: icon).font(.caption.weight(.medium))
         }
         .buttonStyle(.borderless)
-        .help(title)
+        .help(help ?? title)
     }
 
     // MARK: - Sections
@@ -305,7 +318,7 @@ struct MenuBarPanelContent: View {
         VStack(spacing: 7) {
             ForEach(summary.focusDays) { day in
                 HStack(spacing: 8) {
-                    Text(day.label).font(.caption2).foregroundStyle(.secondary).frame(width: 14)
+                    weekdayColumn.overlay { Text(day.label).font(.caption2).foregroundStyle(.secondary).fixedSize() }
                     GeometryReader { proxy in
                         ZStack(alignment: .leading) {
                             Capsule().fill(Color.primary.opacity(0.06))
@@ -329,16 +342,32 @@ struct MenuBarPanelContent: View {
         .animation(.easeOut(duration: 0.15), value: hoveredFocusDay)
     }
 
+    /// 横向图的星期列：按最宽的一天定宽（中文一个字，英文三个字母），各行的条才能对齐。
+    private var weekdayColumn: some View {
+        ZStack { ForEach(summary.focusDays) { Text($0.label).font(.caption2).fixedSize() } }
+            .hidden()
+            .frame(minWidth: 14)
+    }
+
     private var quickAdd: some View {
-        Button { actions?.newTask() } label: {
-            Label("新建任务…", systemImage: "plus")
-                .font(.callout.weight(.semibold))
-                .frame(maxWidth: .infinity)
-                .frame(height: 30)
-                .foregroundStyle(.white)
-                .deadlinerGlass(in: Capsule(), tint: t.accentFab, interactive: true)
-                .contentShape(Capsule())
+        HStack(spacing: 8) {
+            Button { actions?.newTask() } label: {
+                Label("新建任务…", systemImage: "plus")
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 30)
+                    .foregroundStyle(.white)
+                    .deadlinerGlass(in: Capsule(), tint: t.accentFab, interactive: true)
+                    .contentShape(Capsule())
+            }
+            Button { actions?.newIdea() } label: {
+                Label("记灵感…", systemImage: "lightbulb")
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 30)
+                    .background(.primary.opacity(0.08), in: Capsule())
+                    .contentShape(Capsule())
+            }
         }
+        .font(.callout.weight(.semibold))
         .buttonStyle(.plain)
     }
 

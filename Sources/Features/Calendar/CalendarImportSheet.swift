@@ -31,7 +31,7 @@ struct CalendarImportSheet: View {
         NavigationStack {
             Group {
                 if loading {
-                    ProgressView("正在读取日历…").frame(maxWidth: .infinity, maxHeight: .infinity)
+                    ProgressView("正在读取日历…")
                 } else if let errorMessage {
                     ContentUnavailableView("无法读取日历", systemImage: "calendar.badge.exclamationmark", description: Text(errorMessage))
                 } else if events.isEmpty {
@@ -41,10 +41,11 @@ struct CalendarImportSheet: View {
                     list
                 }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .navigationTitle("日历导入")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("取消", action: onClose) }
-                ToolbarItem(placement: .primaryAction) {
+                ToolbarItem {
                     Picker("范围", selection: $days) {
                         Text("7 天").tag(7)
                         Text("30 天").tag(30)
@@ -53,7 +54,7 @@ struct CalendarImportSheet: View {
                     .pickerStyle(.menu)
                     .help("导入接下来多少天内的事件")
                 }
-                ToolbarItem(placement: .primaryAction) {
+                ToolbarItem {
                     Menu {
                         ForEach(calendars) { calendar in
                             Toggle("\(calendar.title)（\(calendar.source)）", isOn: Binding(

@@ -1,19 +1,23 @@
 import AppKit
 import SwiftUI
 
-/// 任务 / 习惯编辑器中的「专注」：选择倒计时或正计时并开始，显示今天与累计的专注。
+/// 任务 / 习惯编辑器中的「专注」：选择倒计时或正计时并开始，显示今天与累计的专注，以及最近几条记录。
 /// 开始后打开计时窗；同一时间只能有一个专注（与手机相同）。
 struct FocusStartSection: View {
     let targetId: String
     let isHabit: Bool
-    /// 开始专注后执行（例如关闭任务详情）。为 nil 时按设置「开始专注后关闭编辑窗口」决定是否关闭所在窗口。
-    var onStarted: (() -> Void)? = nil
+    /// 所在窗口用 `focusSheets` 弹出记录详情时传入；为 nil 时不列最近记录。
+    var route: Binding<FocusRoute?>? = nil
+    /// 点「开始专注」后执行，由它调用 `start` 开始计时，前后可以保存修改、关闭窗口。
+    /// 为 nil 时直接开始，再按设置「开始专注后关闭编辑窗口」决定是否关闭所在窗口。
+    var onStart: ((_ start: () -> Void) -> Void)? = nil
     @Environment(\.focusTimer) private var timer
     @Environment(\.openWindow) private var openWindow
     @AppStorage(FocusTimerWindow.countdownKey) private var countdown = true
     @AppStorage(FocusTimerWindow.minutesKey) private var minutes = 25
     @AppStorage(FocusTimerWindow.closeEditorKey) private var closeEditor = false
     @Environment(\.dismiss) private var dismiss
+    private var target: FocusStore.Target { .init(id: targetId, isHabit: isHabit) }
 
     var body: some View {
         if let timer {
@@ -44,50 +48,70 @@ struct FocusStartSection: View {
                         FocusDurationChooser(minutes: $minutes)
                     }
                     Button("开始专注") {
-                        if isHabit { timer.startHabit(targetId, minutes: countdown ? minutes : nil) }
-                        else { timer.startTask(targetId, minutes: countdown ? minutes : nil) }
-                        openWindow(id: FocusTimerWindow.id)
-                        if let onStarted { onStarted() } else if closeEditor { dismiss() }
+                        let start = {
+                            timer.start(target, minutes: countdown ? minutes : nil)
+                            openWindow(id: FocusTimerWindow.id)
+                        }
+                        if let onStart { onStart(start) } else {
+                            start()
+                            if closeEditor { dismiss() }
+                        }
                     }
                     .buttonStyle(.borderedProminent)
                     .disabled(timer.isBusy)
                 }
-                if !isHabit {
-                    LabeledContent("今天专注", value: FocusTexts.duration(timer.selectedTaskTodaySeconds))
-                    LabeledContent("累计专注", value: FocusTexts.duration(timer.selectedTaskTotalSeconds))
-                }
-                if let message = timer.errorMessage, timer.running == nil {
+                if let message = timer.errorMessage, timer.errorTarget == target, timer.running == nil {
                     Text(message).foregroundStyle(.red)
                 }
+                FocusTargetRows(target: target, route: route)
             } header: {
                 Text("专注")
             } footer: {
                 Text("专注记录会同步到手机；正在进行的计时只在这台 Mac 上。")
             }
-            .onAppear { if !isHabit { timer.selectTask(targetId) } }
         }
     }
 }
 
 /// 倒计时时长：常用时长 + 自定义分钟数。
 struct FocusDurationChooser: View {
+    static let presets = [15, 25, 45, 60]
     @Binding var minutes: Int
     @Environment(\.palette) private var t
 
     var body: some View {
-        HStack(spacing: 6) {
-            ForEach([15, 25, 45, 60], id: \.self) { value in
-                Button("\(value) 分钟") { minutes = value }
-                    .buttonStyle(.plain)
-                    .font(.callout.weight(minutes == value ? .semibold : .regular))
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 4)
-                    .background(minutes == value ? t.primary.opacity(0.18) : t.fieldBg, in: Capsule())
-                    .foregroundStyle(minutes == value ? t.primary : t.onSurface)
+        // 计时窗较窄，放不下一行时时长和加减分成两行。
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 6) {
+                chips
+                Spacer()
+                stepper
             }
-            Spacer()
-            Stepper("\(minutes) 分钟", value: $minutes, in: 1...180)  // Core 允许 1～180 分钟
-                .monospacedDigit()
+            VStack(alignment: .trailing, spacing: 8) {
+                HStack(spacing: 6) { chips }.frame(maxWidth: .infinity)
+                stepper
+            }
+        }
+    }
+
+    private var chips: some View {
+        ForEach(Self.presets, id: \.self) { value in
+            Button("\(value) 分钟") { minutes = value }
+                .buttonStyle(.plain)
+                .font(.callout.weight(minutes == value ? .semibold : .regular))
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4)
+                .background(minutes == value ? t.primary.opacity(0.18) : t.fieldBg, in: Capsule())
+                .foregroundStyle(minutes == value ? t.primary : t.onSurface)
+                .fixedSize()
+        }
+    }
+
+    private var stepper: some View {
+        // 标签单独写：在表单里 Stepper 会把标签和按钮撑到两端，一行就放不下了。
+        HStack(spacing: 8) {
+            Text("\(minutes) 分钟").monospacedDigit().fixedSize().accessibilityHidden(true)
+            Stepper("\(minutes) 分钟", value: $minutes, in: 1...180).labelsHidden()  // Core 允许 1～180 分钟
         }
     }
 }
@@ -104,6 +128,7 @@ enum FocusTimerWindow {
 
 struct FocusTimerWindowView: View {
     let timer: FocusTimerStore
+    let store: FocusStore
     @AppStorage(FocusTimerWindow.pinnedKey) private var pinned = true
     @Environment(\.dismissWindow) private var dismissWindow
     @Environment(\.palette) private var t
@@ -112,6 +137,8 @@ struct FocusTimerWindowView: View {
         VStack(spacing: 0) {
             if let running = timer.running {
                 FocusRunningView(timer: timer, running: running)
+            } else if let choice = timer.choice {
+                FocusStartView(timer: timer, store: store, choice: choice)
             } else if let result = timer.result {
                 FocusResultView(timer: timer, result: result) {
                     timer.dismissResult()
@@ -121,15 +148,25 @@ struct FocusTimerWindowView: View {
                 VStack(spacing: 10) {
                     Image(systemName: "timer").font(.system(size: 34)).foregroundStyle(t.primary)
                     Text("没有进行中的专注").font(.headline)
-                    Text("打开任务或习惯，在「专注」中开始。").font(.callout).foregroundStyle(.secondary)
-                    Text("今天已专注 \(FocusTexts.duration(timer.todaySeconds))").font(.caption).foregroundStyle(.secondary)
+                    Text("今天已专注 \(FocusTexts.duration(store.today.totalSeconds))").font(.caption).foregroundStyle(.secondary)
+                    if let message = timer.errorMessage {
+                        Text(message).font(.caption).foregroundStyle(t.error).multilineTextAlignment(.center)
+                    }
+                    Button("开始专注") { timer.chooseStart() }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.large)
+                        .keyboardShortcut(.defaultAction)
+                        .disabled(!timer.isLoaded)
+                        .padding(.top, 6)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
         .padding(20)
-        .frame(width: 320, height: 380)
+        .frame(width: 320, height: timer.choice != nil && !timer.hasRunning ? 500 : 380)
         .background(WindowLevelSetter(floating: pinned))
+        // 关闭窗口等于取消选择；下次打开不停在选到一半的界面。
+        .onDisappear { timer.cancelChoice() }
         .toolbar {
             ToolbarItem {
                 Toggle(isOn: $pinned) { Label("置顶", systemImage: pinned ? "pin.fill" : "pin") }
@@ -140,11 +177,23 @@ struct FocusTimerWindowView: View {
     }
 }
 
+/// 进度环里的时间。10 小时以内是原字号，再长就缩小字号，始终保持一行。
+struct FocusRingClock: View {
+    let seconds: Int
+
+    var body: some View {
+        Text(FocusTimerStore.clock(seconds))
+            .font(.system(size: 40, weight: .semibold, design: .rounded).monospacedDigit())
+            .lineLimit(1)
+            .minimumScaleFactor(0.5)
+            .frame(maxWidth: 152)
+    }
+}
+
 /// 计时中：时间、进度环与操作。
 struct FocusRunningView: View {
     let timer: FocusTimerStore
     let running: FocusTimerStore.Running
-    @State private var amount = 1
     @State private var confirmDiscard = false
     @Environment(\.palette) private var t
 
@@ -164,8 +213,7 @@ struct FocusRunningView: View {
                         .animation(.linear(duration: 1), value: progress)
                 }
                 VStack(spacing: 2) {
-                    Text(FocusTimerStore.clock(running.displaySeconds))
-                        .font(.system(size: 40, weight: .semibold, design: .rounded).monospacedDigit())
+                    FocusRingClock(seconds: running.displaySeconds)
                     Text(running.isRunning ? (running.isCountdown ? "剩余" : "已专注") : "已暂停")
                         .font(.caption).foregroundStyle(.secondary)
                 }
@@ -198,15 +246,21 @@ struct FocusRunningView: View {
             .disabled(timer.isBusy)
 
             if let habit = running.habit, running.isHabit {
-                HStack {
+                HStack(spacing: 8) {
                     if habit.isQuantity {
-                        Stepper("\(amount)\(habit.unit ?? "")", value: $amount, in: 1...9999).monospacedDigit()
+                        HabitAmountField(timer: timer, unit: habit.unit)
+                            // 数量里用不到空格：焦点在输入框时，空格仍然是暂停和继续。
+                            .onKeyPress(.space) {
+                                if running.canResume { timer.resume() } else if running.canPause { timer.pause() }
+                                return .handled
+                            }
                     }
-                    Button("结束并打卡") { timer.finishAndRecordHabit(amount: habit.isQuantity ? amount : nil) }
-                        .disabled(!running.canFinishAndRecord || timer.isBusy)
+                    Button("结束并打卡") { timer.finishAndRecordHabit(amount: habit.isQuantity ? timer.amount : nil) }
+                        .fixedSize()
+                        .disabled(!running.canFinishAndRecord || timer.isBusy || habit.isQuantity && timer.amount == nil)
                 }
                 .font(.callout)
-                Text("今日 \(habit.completed)/\(habit.target)").font(.caption).foregroundStyle(.secondary)
+                HabitRecordCaption(timer: timer, habit: habit)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -257,35 +311,6 @@ private struct ProminentCapsuleLabel: View {
             .frame(height: 28)
             .background(t.primary.opacity(isEnabled ? 1 : 0.4), in: Capsule())
             .contentShape(Capsule())
-    }
-}
-
-/// 结束后：专注了多久，任务可以直接完成。
-struct FocusResultView: View {
-    let timer: FocusTimerStore
-    let result: FocusTimerStore.Result
-    var close: () -> Void
-    @Environment(\.palette) private var t
-
-    var body: some View {
-        VStack(spacing: 12) {
-            Image(systemName: "checkmark.seal.fill").font(.system(size: 40)).foregroundStyle(t.completedCheck)
-            Text("专注完成").font(.title3.weight(.semibold))
-            Text(result.title).font(.headline).lineLimit(2).multilineTextAlignment(.center)
-            Text("本次专注 \(FocusTexts.duration(result.seconds))").foregroundStyle(.secondary)
-            if result.isHabit {
-                if result.recordedHabit { Label("已打卡", systemImage: "checkmark").foregroundStyle(t.completedCheck) }
-            } else if result.taskCompleted {
-                Label("任务已完成", systemImage: "checkmark").foregroundStyle(t.completedCheck)
-            } else if result.canCompleteTask {
-                Button("完成任务") { timer.completeSavedTask() }.buttonStyle(.borderedProminent).disabled(timer.isBusy)
-            }
-            if let message = timer.errorMessage {
-                Text(message).font(.caption).foregroundStyle(t.error)
-            }
-            Button("关闭", action: close).keyboardShortcut(.cancelAction)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 

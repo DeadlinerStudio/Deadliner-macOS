@@ -20,6 +20,29 @@ enum HabitTexts {
         }
     }
 
+    /// 今天为什么不用打卡、下次是哪天（「全部习惯」和搜索结果）；要打卡时为 nil。天数由 Core 给出。
+    static func reason(_ habit: HabitItem) -> String? {
+        guard !habit.isDue else { return nil }
+        let days = habit.daysUntil
+        switch habit.dueReason {
+        case "BEFORE_START":
+            guard let days else { return String(localized: "尚未开始") }
+            return days == 1 ? String(localized: "还没开始，明天第一次打卡") : String(localized: "还没开始，\(days) 天后第一次打卡")
+        case "AFTER_END":
+            return String(localized: "已结束")
+        case "WEEKDAY_NOT_SELECTED":
+            guard let days else { return String(localized: "今天不用打卡，之后也没有打卡日") }
+            return days == 1 ? String(localized: "今天不用打卡，下次是明天") : String(localized: "今天不用打卡，下次在 \(days) 天后")
+        case "ALGORITHM_NOT_DUE":
+            guard let days else {
+                return habit.scheduleKind == .once ? String(localized: "打卡日期已过") : String(localized: "复习日期都已过")
+            }
+            return days == 1 ? String(localized: "今天不用复习，下次是明天") : String(localized: "今天不用复习，下次在 \(days) 天后")
+        default:
+            return String(localized: "今天不用打卡")
+        }
+    }
+
     static func schedule(_ habit: HabitItem) -> String { schedule(habit.scheduleKind, mask: habit.weekdaysMask) }
 
     static func schedule(_ kind: HabitItem.ScheduleKind, mask: Int?) -> String {

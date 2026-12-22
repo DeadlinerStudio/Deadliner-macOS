@@ -101,7 +101,16 @@ final class MonthlyInsightStore {
                 MainActor.assumeIsolated {
                     guard pending[month] === bridge else { return }
                     pending[month] = nil
-                    if activeMonth == month { error = message; loading = false }
+                    guard activeMonth == month else { return }
+                    let failure = LifiErrorTexts.describe(code: message)
+                    error = failure
+                    loading = false
+                    // Core 不说明失败的原因，再问一次服务；期间换了月份或已经重试时不再替换。
+                    _Concurrency.Task {
+                        guard let reason = await MonthlyInsightSettings.failureReason(url: config.baseUrl, model: config.model, key: config.apiKey),
+                              activeMonth == month, error == failure, !loading else { return }
+                        error = reason
+                    }
                 }
             })
         } catch { self.error = String(localized: "复盘存储读写失败，请重试"); loading = false }
@@ -135,20 +144,11 @@ enum MonthlyInsightSettings {
     /// 用与月度洞察相同的地址、模型和温度发一条最短的请求，返回服务的实际回应（成功或具体错误）。
     /// 只发给用户填写的服务地址。
     nonisolated static func probe(url: String, model: String, key: String, session: URLSession = DAVSession.shared) async -> String {
-        guard var address = AIServiceForm.address(url), AIServiceForm.usable(key),
+        guard AIServiceForm.address(url) != nil, AIServiceForm.usable(key),
               !model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             return String(localized: "请填写 HTTPS 服务地址、模型和 API Key")
         }
-        if !address.hasSuffix("/chat/completions") { address += "/chat/completions" }
-        guard let endpoint = URL(string: address), endpoint.scheme == "https" else { return String(localized: "服务地址无效（需要 https）") }
-        var body: [String: Any] = ["model": model.trimmingCharacters(in: .whitespaces),
-                                   "messages": [["role": "user", "content": "请只回复 OK"]]]
-        if let temperature = temperature(for: model) { body["temperature"] = temperature } else { body["temperature"] = 0.1 }
-        var request = URLRequest(url: endpoint, timeoutInterval: 60)
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
-        request.httpBody = try? JSONSerialization.data(withJSONObject: body)
+        guard let request = probeRequest(url: url, model: model, key: key) else { return String(localized: "服务地址无效（需要 https）") }
         do {
             let (data, response) = try await session.data(for: request, delegate: DAVSession.direct)
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
@@ -162,5 +162,31 @@ enum MonthlyInsightSettings {
         } catch {
             return String(localized: "请求失败：\(error.localizedDescription)")
         }
+    }
+
+    /// 月度洞察失败的原因：发一条与「测试连接」相同的请求（不含任务内容），看服务怎么回应。服务正常时为 nil。
+    nonisolated static func failureReason(url: String, model: String, key: String, session: URLSession = DAVSession.shared) async -> String? {
+        guard let request = probeRequest(url: url, model: model, key: key) else { return nil }
+        do {
+            let (_, response) = try await session.data(for: request, delegate: DAVSession.direct)
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            return (200..<300).contains(status) ? nil : LifiErrorTexts.describe(status: status)
+        } catch {
+            return LifiErrorTexts.describe(error)
+        }
+    }
+
+    nonisolated private static func probeRequest(url: String, model: String, key: String) -> URLRequest? {
+        guard var address = AIServiceForm.address(url) else { return nil }
+        if !address.hasSuffix("/chat/completions") { address += "/chat/completions" }
+        guard let endpoint = URL(string: address), endpoint.scheme == "https" else { return nil }
+        let body: [String: Any] = ["model": model.trimmingCharacters(in: .whitespaces), "temperature": temperature(for: model) ?? 0.1,
+                                   "messages": [["role": "user", "content": "请只回复 OK"]]]
+        var request = URLRequest(url: endpoint, timeoutInterval: 60)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
+        request.httpBody = try? JSONSerialization.data(withJSONObject: body)
+        return request
     }
 }

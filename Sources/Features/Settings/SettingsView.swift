@@ -42,6 +42,8 @@ struct SettingsView: View {
     var onBackupImported: (() -> Void)?
     /// Lifi 的记忆管理使用的数据库；为 nil 时不显示记忆管理（截图测试）。
     var lifiDatabase: DeadlinerDatabase?
+    /// 登录项；测试中用替身。
+    var loginItem: LoginItemService = SystemLoginItem()
     /// 固定显示的分类（截图测试）；为 nil 时使用记住的分类。
     var pinnedCategory: SettingsCategory?
     var layout: Layout = .window
@@ -221,7 +223,7 @@ struct SettingsView: View {
         case .menuBar: return .init(text: menuBarEnabled ? String(localized: "显示") : String(localized: "隐藏"))
         case .appearance: return .init(text: (AppearanceMode(rawValue: appearance) ?? .system).label)
         case .about: return (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String).map { .init(text: "v\($0)") }
-        case .backup, .taskCard: return nil
+        case .general, .backup, .taskCard: return nil
         }
     }
 
@@ -266,6 +268,7 @@ struct SettingsView: View {
     @ViewBuilder
     private func content(for item: SettingsCategory) -> some View {
         switch item {
+        case .general: LoginItemSection(store: LoginItemStore(service: loginItem))
         case .sync:
             syncSection
             if !checks.isEmpty { probeSection }
@@ -639,7 +642,7 @@ struct SettingsView: View {
         } header: {
             Text("每日概览")
         } footer: {
-            Text("在所有窗口最上层显示正在进行的任务和今天的习惯（分两组）。「第一次打开电脑」指每天第一次启动、唤醒或解锁这台 Mac，需要 Deadliner 正在运行或已设为开机自启。")
+            Text("在所有窗口最上层显示正在进行的任务和今天的习惯（分两组）。「第一次打开电脑」指每天第一次启动、唤醒或解锁这台 Mac，需要 Deadliner 正在运行。可以在「通用」中开启「登录时打开 Deadliner」，这样登录后就会弹出。")
         }
     }
 
@@ -683,7 +686,7 @@ struct SettingsView: View {
         } header: {
             Text("通知")
         } footer: {
-            Text("到期和习惯提醒由 Core 计算，与手机一致；临近提醒默认提前 1 天，可以改成提前几小时或几天（只在这台 Mac 上）。23:59 截止的任务原本在午夜前后提醒，开启后改在白天时间提醒（临近提醒移到它所在那天的白天）。同一时刻的多条任务提醒会合并成一条。")
+            Text("到期和习惯提醒由 Core 计算，与手机一致；临近提醒默认提前 1 天，可以改成提前几小时或几天（只在这台 Mac 上）。23:59 截止的任务原本在午夜前后提醒，开启后改在白天时间提醒（临近提醒移到它所在那天的白天）。同一时刻的多条任务提醒会合并成一条。习惯提醒会提前排好，退出 Deadliner 后也照常弹出；习惯和任务不多时能排到几周后，多时只有几天。")
         }
         .onChange(of: notifyNearbyHours) { notifications?.refresh(force: true) }
         .onChange(of: notifyTaskNearby) { notifications?.refresh(force: true) }

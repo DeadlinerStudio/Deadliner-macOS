@@ -72,11 +72,16 @@ struct PlannedNotification: Equatable {
     let fireAt: Date
     /// 任务的截止时间（习惯为 nil），用于把 23:59 截止的提醒挪到白天。
     var dueAt: Date? = nil
+    /// 见 `ReminderInfo`。
+    var versions: [String: String] = [:]
+    var day: String? = nil
+
+    var info: ReminderInfo { ReminderInfo(ownerUid: ownerUid, kind: kind, day: day, versions: versions) }
 }
 
 /// Mac 端对 Core 提醒的整理（不改 Core 的计算）：
 /// - 23:59 截止的任务：Core 在截止时和提前一天各提醒一次，都落在午夜前后。开启后改在截止当天 / 前一天的白天提醒；
-/// - 同一时刻、同一种类的多条任务提醒合并成一条，避免一次弹出一串。
+/// - 同一时刻、同一种类的多条任务提醒合并成一条，避免一次弹出一串。习惯提醒不合并：每条都要能单独打卡或忽略。
 enum NotificationShaping {
     struct Options: Equatable {
         var daytime = true
@@ -101,7 +106,7 @@ enum NotificationShaping {
                 guard fire > now else { continue }
                 let body = item.kind != "TASK_NEARBY" ? String(localized: "今天 23:59 截止") : daysBefore == 1 ? String(localized: "明天 23:59 截止") : String(localized: "\(daysBefore) 天后 23:59 截止")
                 item = PlannedNotification(id: item.id, ownerUid: item.ownerUid, kind: item.kind, title: item.title,
-                                           body: body, fireAt: fire, dueAt: item.dueAt)
+                                           body: body, fireAt: fire, dueAt: item.dueAt, versions: item.versions)
             }
             shaped.append(item)
         }
@@ -120,7 +125,8 @@ enum NotificationShaping {
             default: endOfDay ? String(localized: "今天有 \(group.count) 项任务截止") : String(localized: "\(group.count) 项任务已到截止时间")
             }
             result.append(PlannedNotification(id: "deadliner.group.\(key)", ownerUid: "", kind: first.kind, title: title,
-                                              body: names, fireAt: first.fireAt))
+                                              body: names, fireAt: first.fireAt,
+                                              versions: group.reduce(into: [:]) { $0.merge($1.versions) { first, _ in first } }))
         }
         return result.sorted { $0.fireAt < $1.fireAt }
     }
@@ -134,7 +140,7 @@ enum NotificationShaping {
 
 /// 通知的去处：正式应用是系统通知中心，测试中是内存记录。
 protocol NotificationSink: AnyObject {
-    func replaceAll(with notifications: [PlannedNotification])
+    func replaceAll(with plan: NotificationPlan)
     func removeAll()
 }
 
@@ -146,30 +152,42 @@ final class MacNotificationGateway: NSObject, NotificationGateway {
     private let shaping: () -> NotificationShaping.Options
     /// 为 nil 时原样使用 Core 的任务提醒；提供时由 Mac 从「到期」提醒派生临近提醒（可自定义提前小时数）。
     private let taskReminders: (() -> TaskReminderOptions)?
+    /// 提供时用它排出习惯之后的各次提醒；为 nil 时只有 Core 给出的下一次。
+    private let habits: HabitReminders?
 
     init(sink: NotificationSink, habitsEnabled: @escaping () -> Bool = { NotificationSettings.habitsEnabled() },
          shaping: @escaping () -> NotificationShaping.Options = { NotificationSettings.shaping() },
-         taskReminders: (() -> TaskReminderOptions)? = nil) {
+         taskReminders: (() -> TaskReminderOptions)? = nil, habits: HabitReminders? = nil) {
         self.sink = sink
         self.habitsEnabled = habitsEnabled
         self.shaping = shaping
         self.taskReminders = taskReminders
+        self.habits = habits
     }
 
     func applyNotificationMetadata(metadata: NotificationMetadata) {
         let includeHabits = habitsEnabled()
         var planned = metadata.alarms.compactMap { entry -> PlannedNotification? in
             let kind = entry.kind.name
-            if !includeHabits && kind.hasPrefix("HABIT") { return nil }
+            if kind.hasPrefix("HABIT") && (!includeHabits || habits != nil) { return nil }
             guard let fireAt = CoreDates.parseInstant(entry.triggerAt), let body = Self.body(kind: kind, dueAt: entry.dueAt) else { return nil }
             return PlannedNotification(id: "deadliner.\(entry.key)", ownerUid: entry.ownerUid, kind: kind,
-                                       title: entry.title, body: body, fireAt: fireAt, dueAt: CoreDates.parseInstant(entry.dueAt))
+                                       title: entry.title, body: body, fireAt: fireAt, dueAt: CoreDates.parseInstant(entry.dueAt),
+                                       versions: [entry.ownerUid: entry.version], day: entry.occurrenceOn)
         }
+        // Core 的策略里没有「临近」（由 Mac 派生）和「关闭习惯提醒」，换成设置里实际开启的类型。
+        var kinds = Set(metadata.ordinaryKinds.map(\.name))
+        if !includeHabits { kinds = kinds.filter { !$0.hasPrefix("HABIT") } }
         let settings = shaping()
         if let options = taskReminders?() {
             planned = Self.derivingNearby(planned, options: options, daytime: settings.daytime)
+            kinds.subtract(["TASK_NEARBY", "TASK_DUE"])
+            if options.nearby { kinds.insert("TASK_NEARBY") }
+            if options.due { kinds.insert("TASK_DUE") }
         }
-        sink.replaceAll(with: NotificationShaping.apply(planned, options: settings))
+        sink.replaceAll(with: NotificationPlan(reminders: NotificationShaping.apply(planned, options: settings),
+                                               habits: includeHabits ? habits : nil,
+                                               delivered: DeliveredPolicy(versions: metadata.activeVersions, kinds: kinds)))
     }
 
     /// 从「到期」提醒派生临近提醒：截止前 `nearbyHours` 小时（已经过了的不排）；不需要「到期」提醒时去掉它。
@@ -196,7 +214,7 @@ final class MacNotificationGateway: NSObject, NotificationGateway {
                             id: item.id.replacingOccurrences(of: "deadliner.", with: "deadliner.nearby."), ownerUid: item.ownerUid,
                             kind: "TASK_NEARBY", title: item.title,
                             body: String(localized: "还有 \(TaskReminderOptions.phrase(hours: options.nearbyHours))到期（\(due.formatted(.dateTime.month().day().hour().minute()))）"),
-                            fireAt: fire, dueAt: due))
+                            fireAt: fire, dueAt: due, versions: item.versions))
                     }
                 }
                 if options.due { result.append(item) }

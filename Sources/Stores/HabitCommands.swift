@@ -2,10 +2,10 @@ import Foundation
 import Shared
 
 /// 编辑器里的习惯草稿。新建时 `id` 为 nil。
-struct HabitDraft: Equatable {
-    enum ScheduleKind: String, CaseIterable { case weeklyDays = "WEEKLY_DAYS", once = "ONCE", algorithm = "ALGORITHM" }
-    enum GoalWindow: String, CaseIterable { case scheduledDay = "SCHEDULED_DAY", week = "WEEK", month = "MONTH", lifetime = "LIFETIME" }
-    enum TrackingMode: String { case checkOff = "CHECK_OFF", quantity = "QUANTITY" }
+struct HabitDraft: Equatable, Codable {
+    enum ScheduleKind: String, CaseIterable, Codable { case weeklyDays = "WEEKLY_DAYS", once = "ONCE", algorithm = "ALGORITHM" }
+    enum GoalWindow: String, CaseIterable, Codable { case scheduledDay = "SCHEDULED_DAY", week = "WEEK", month = "MONTH", lifetime = "LIFETIME" }
+    enum TrackingMode: String, Codable { case checkOff = "CHECK_OFF", quantity = "QUANTITY" }
 
     var id: String?
     var name = ""
@@ -27,7 +27,7 @@ struct HabitDraft: Equatable {
     var reminderTime = Calendar.current.date(bySettingHour: 9, minute: 0, second: 0, of: Date()) ?? Date()
 
     /// 打开编辑器时的值。只保留一层，避免长期持有 Core 的对象。
-    final class Baseline: Equatable {
+    final class Baseline: Equatable, Codable {
         let value: HabitDraft
         init(_ value: HabitDraft) { self.value = value }
         static func == (lhs: Baseline, rhs: Baseline) -> Bool { lhs.value == rhs.value }
@@ -54,11 +54,18 @@ final class HabitCommands {
     private let database: DeadlinerDatabase
     let writes: CoreWriteScope
     private let didChange: () -> Void
+    /// 新建了一个今天不用打卡的习惯（它不会出现在今天的列表里，由界面告诉用户去哪找）。
+    var onCreatedNotDueToday: ((HabitItem) -> Void)?
 
     init(database: DeadlinerDatabase, writes: CoreWriteScope = CoreWriteScope(), didChange: @escaping () -> Void) {
         self.database = database
         self.writes = writes
         self.didChange = didChange
+    }
+
+    /// 一个习惯今天的状态，由 Core 按当前数据计算。
+    private func status(_ habit: Habit_) -> HabitItem? {
+        HabitProjection.make(habits: [habit], records: database.habits.records(habitUid: habit.uid), today: HabitDates.string(Date())).today.first
     }
 
     func draft(for uid: String) -> HabitDraft? {
@@ -144,8 +151,109 @@ final class HabitCommands {
         } else {
             database.habits.update(habit: habit)
         }
-        writes.afterWrite(didChange)
+        changed()
+        if existing == nil, let onCreatedNotDueToday, let item = status(habit), !item.isDue {
+            writes.afterWrite { onCreatedNotDueToday(item) }
+        }
         return habit.uid
+    }
+
+    // MARK: - 打卡
+
+    /// 对某一天执行 Core 的主操作（勾选或累加；完成后再执行会清除这一周期的记录）。
+    /// 「全部习惯」和搜索结果使用：它们显示的是今天，与习惯页正在看哪一天无关。
+    func applyPrimaryAction(_ uid: String, on date: String = HabitDates.string(Date())) throws {
+        try writes.checked { [self] in
+            guard existing(uid) != nil else { throw HabitCommandError.notFound }
+            if try applied(database.habits.applyPrimaryRecordAction(habitUid: uid, occurredOn: date, occurredAt: CoreClock.now()).outcome.name) { changed() }
+        }
+    }
+
+    /// 只往前记、不会清零：给那一天记一次，数量由 Core 的主操作决定，与习惯页点一次相同。
+    /// 已经完成或那天已经勾选过的不动，返回 false；不能打卡时抛出原因。批量打卡和提醒上的「打卡」使用。
+    @discardableResult
+    func checkIn(_ uid: String, on day: String) throws -> Bool {
+        try writes.checked { [self] in
+            guard let habit = existing(uid), let date = HabitProjection.localDate(day),
+                  let today = HabitProjection.localDate(HabitDates.string(Date())) else { throw HabitCommandError.notFound }
+            let records = database.habits.records(habitUid: uid)
+            let progress = HabitProgressEngine.shared.progress(habit: habit, records: records, on: date)
+            if progress.isComplete { return false }
+            let decision = HabitRecordCommandPolicy.shared.evaluate(
+                habit: habit, records: records, command: HabitRecordCommandApplyPrimary(habitUid: uid, occurredOn: day), today: today)
+            guard try applied(decision.outcome.name), let target = decision.targetCountForDay?.int32Value else { return false }
+            let current = records.filter { $0.occurredOn == day && !$0.isDeleted && $0.status == .completed }.reduce(0) { $0 + $1.count }
+            var amount = target - current
+            // 每天多次的勾选习惯已有部分次数时，主操作是清零；这里改为补齐。
+            if amount <= 0, habit.goal.window == .scheduledDay { amount = progress.targetCount - progress.completedCount }
+            guard amount > 0, try applied(database.habits.addRecordAmount(habitUid: uid, occurredOn: day, amount: amount,
+                                                                          occurredAt: CoreClock.now()).outcome.name) else { return false }
+            changed()
+            return true
+        }
+    }
+
+    private func existing(_ uid: String) -> Habit_? {
+        database.habits.find(uid: uid).flatMap { $0.isDeleted ? nil : $0 }
+    }
+
+    /// 打卡命令的结果：写入了返回 true，没有变化返回 false，其余抛出原因。
+    private func applied(_ outcome: String) throws -> Bool {
+        switch outcome {
+        case "APPLIED": return true
+        case "NO_OP": return false
+        case "NOT_FOUND": throw HabitCommandError.notFound
+        case "INACTIVE": throw HabitCommandError.invalid(String(localized: "习惯已归档，恢复后才能打卡"))
+        case "NOT_DUE": throw HabitCommandError.invalid(String(localized: "这一天不用打卡"))
+        case "FUTURE_DATE": throw HabitCommandError.invalid(String(localized: "还没到这一天，不能打卡"))
+        default: throw HabitCommandError.invalid(String(localized: "这一天不能打卡"))
+        }
+    }
+
+    // MARK: - 批量
+
+    enum BatchAction: Equatable { case checkIn(date: String), archive, delete }
+
+    struct BatchResult: Equatable {
+        var done = 0
+        /// 打卡时跳过的：之前已经打过卡。
+        var skipped = 0
+        var failures: [String] = []
+    }
+
+    /// 逐个执行，失败的记下原因并继续；全部写完才刷新一次界面。
+    /// 正在专注计时的习惯放在最后，由界面确认是否先结束计时，不算进结果。
+    func batch(_ action: BatchAction, _ habits: [HabitItem]) -> BatchResult {
+        var result = BatchResult()
+        holdsChanges = true
+        var timing: [HabitItem] = []
+        for habit in habits {
+            do {
+                switch action {
+                case .checkIn(let date):
+                    if try checkIn(habit.id, on: date) { result.done += 1 } else { result.skipped += 1 }
+                case .archive, .delete:
+                    if isTimed(habit.id) { timing.append(habit); continue }
+                    if action == .archive { try archive(habit.id) } else { delete(habit.id) }
+                    result.done += 1
+                }
+            } catch {
+                result.failures.append(String(localized: "「\(habit.name)」：\(error.localizedDescription)"))
+            }
+        }
+        holdsChanges = false
+        if hasHeldChanges { hasHeldChanges = false; didChange() }
+        for habit in timing { _ = handledTimerConflict(habit.id, delete: action == .delete) }
+        return result
+    }
+
+    private var holdsChanges = false
+    private var hasHeldChanges = false
+
+    private func changed() {
+        writes.afterWrite { [self] in
+            if holdsChanges { hasHeldChanges = true } else { didChange() }
+        }
     }
 
     /// 正在专注计时的习惯不能直接归档或删除（Core 会抛出异常），先交给界面确认结束计时。
@@ -154,10 +262,11 @@ final class HabitCommands {
 
     func archive(_ uid: String) throws {
         try writes.checked { [self] in
+            guard existing(uid) != nil else { throw HabitCommandError.notFound }
             if handledTimerConflict(uid, delete: false) { return }
             let outcome = database.habits.applyStatusAction(uid: uid, action: HabitStatusAction.archive, occurredAt: CoreClock.now()).outcome
             guard ["APPLIED", "NO_OP"].contains(outcome.name) else { throw HabitCommandError.notFound }
-            writes.afterWrite(didChange)
+            changed()
         }
     }
 
@@ -165,12 +274,14 @@ final class HabitCommands {
         writes.perform { [self] in
             if handledTimerConflict(uid, delete: true) { return }
             database.habits.delete(uid: uid, updatedAt: CoreClock.now())
-            writes.afterWrite(didChange)
+            changed()
         }
     }
 
+    private func isTimed(_ uid: String) -> Bool { writes.activeTimer?.habit_uid == uid || isTiming(uid) }
+
     private func handledTimerConflict(_ uid: String, delete: Bool) -> Bool {
-        guard writes.activeTimer?.habit_uid == uid || isTiming(uid) else { return false }
+        guard isTimed(uid) else { return false }
         let title = draft(for: uid)?.name ?? ""
         onTimerConflict?(TimerConflict(targetId: uid, title: title, isHabit: true, action: nil, delete: delete,
                                        database: database, writes: writes))

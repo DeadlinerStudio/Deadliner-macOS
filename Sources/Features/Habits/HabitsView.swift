@@ -1,17 +1,44 @@
 import SwiftUI
 
-/// 习惯页：所选日期的完成度圆环 + 一周日期条 + 分组的习惯卡片。
+/// 习惯页：按日期查看（完成度圆环 + 一周日期条 + 当天的习惯），或列出全部进行中的习惯。
 struct HabitsView: View {
     @Bindable var store: HabitListStore
     let commands: HabitCommands
     let categories: [String: CategoryItem]
 
+    /// 多选：nil 表示不在多选状态。
+    @State private var selection: Set<String>?
+    @State private var pendingBatchDelete = false
     @AppStorage(CardLayout.storageKey) private var layoutRaw = CardLayout.single.rawValue
     @Environment(\.palette) private var t
 
     private var subtitle: String {
+        if let selection { return String(localized: "已选 \(selection.count) 个") }
+        if store.scope == .all {
+            let shown = store.filtered(store.allHabits).count
+            return shown == store.allHabits.count ? String(localized: "\(shown) 个习惯") : String(localized: "\(shown) / \(store.allHabits.count) 个习惯")
+        }
         guard let day = store.selectedDay else { return "" }
         return String(localized: "\(HabitDates.isToday(store.selectedDate) ? String(localized: "今日") : HabitDates.monthDay(store.selectedDate)) \(day.completed)/\(day.total)")
+    }
+
+    /// 当前列出的习惯（多选与批量操作的范围）。
+    private var visible: [HabitItem] {
+        guard store.scope == .day else { return store.filtered(store.allHabits) }
+        // 每周目标的复习计划会同时出现在两组里。
+        var seen = Set<String>()
+        let listed = store.filtered(store.dailyHabits + store.periodGoals + store.upcomingReviews).filter { seen.insert($0.id).inserted }
+        return store.searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? listed : listed + hidden
+    }
+
+    /// 没有列在所选日期里的习惯。它们的状态是今天的，而这里打卡记到所选日期，所以不能在这里打卡。
+    private var hidden: [HabitItem] {
+        let listed = Set((store.dailyHabits + store.periodGoals + store.upcomingReviews).map(\.id))
+        return store.filtered(store.allHabits.filter { !listed.contains($0.id) }).map {
+            var habit = $0
+            habit.canApplyPrimaryAction = false
+            return habit
+        }
     }
 
     var body: some View {
@@ -19,18 +46,25 @@ struct HabitsView: View {
             daily: store.filtered(store.dailyHabits),
             period: store.filtered(store.periodGoals),
             upcoming: store.filtered(store.upcomingReviews),
-            week: store.week,
+            week: store.shownWeek,
             selectedDate: store.selectedDate,
             categories: categories,
             isLoading: store.isLoading,
             errorMessage: store.errorMessage,
             searchText: store.searchText,
             onSelectDate: store.select(date:),
-            onPrimaryAction: store.applyPrimaryAction,
+            onPrimaryAction: { store.scope == .all ? store.applyToday($0, commands: commands) : store.applyPrimaryAction($0) },
             onOpen: { store.open($0, commands: commands) },
             onArchive: { store.archive($0, commands: commands) },
             onDelete: { store.pendingDelete = $0 },
-            layout: CardLayout(rawValue: layoutRaw) ?? .single
+            layout: CardLayout(rawValue: layoutRaw) ?? .single,
+            scope: $store.scope,
+            all: store.filtered(store.allHabits),
+            hidden: hidden,
+            categoryFilter: $store.categoryFilter,
+            selection: selection,
+            onToggle: toggle,
+            reveal: $store.reveal
         )
         .topAtmosphere(t.primary)
         .navigationTitle("习惯")
@@ -39,21 +73,69 @@ struct HabitsView: View {
         .searchFocusOnRequest()
         .onAppear { store.rollOverIfNeeded() }
         .toolbar {
-            ToolbarItemGroup {
-                Button("上一周", systemImage: "chevron.left") { store.shiftWeek(by: -1) }
-                    .help("上一周")
-                Button("今天") { store.goToToday() }
-                    .disabled(HabitDates.isToday(store.selectedDate))
-                    .help("回到今天")
-                Button("下一周", systemImage: "chevron.right") { store.shiftWeek(by: 1) }
-                    .help("下一周")
+            if store.scope == .day {
+                ToolbarItemGroup {
+                    Button("上一周", systemImage: "chevron.left") { store.shiftWeek(by: -1) }
+                        .help("上一周")
+                    Button("今天") { store.goToToday() }
+                        .disabled(HabitDates.isToday(store.selectedDate))
+                        .help("回到今天")
+                    Button("下一周", systemImage: "chevron.right") { store.shiftWeek(by: 1) }
+                        .help("下一周")
+                }
+            }
+            ToolbarItem {
+                Menu {
+                    CategoryFilterMenu(filter: $store.categoryFilter, categories: categories)
+                } label: {
+                    Label("筛选", systemImage: store.categoryFilter.isActive
+                          ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
+                }
+                .help("按分类筛选")
+            }
+            ToolbarItem {
+                Button(selection == nil ? "选择" : "完成选择", systemImage: selection == nil ? "checkmark.circle" : "checkmark.circle.fill") {
+                    selection = selection == nil ? [] : nil
+                }
+                .help("多选习惯（也可以按住 ⌘ 点按卡片）")
             }
             ToolbarItem {
                 Button("新建习惯", systemImage: "plus") { store.editor = .init(draft: HabitDraft()) }
                     .help("新建习惯")
             }
         }
+        .overlay(alignment: .bottom) {
+            if let selection {
+                HabitBatchBar(habits: visible, selection: selection, onSelect: { self.selection = $0 },
+                              onCheckIn: { run(.checkIn(date: store.scope == .all ? HabitDates.string(Date()) : store.selectedDate), $0) },
+                              onArchive: { run(.archive, $0) },
+                              onDelete: { pendingBatchDelete = true },
+                              onCancel: { self.selection = nil })
+            } else if let notice = store.notice {
+                NoticeCapsule(text: notice)
+            }
+        }
+        .animation(.easeOut(duration: 0.2), value: store.notice)
+        .onExitCommand { if selection != nil { selection = nil } }
+        .onChange(of: visible.map(\.id)) { _, ids in
+            // 同步、筛选或换日期后，去掉已经不在列表中的选中项。
+            if let current = selection { selection = current.intersection(ids) }
+        }
+        .confirmationDialog("确定要删除选中的 \(selection?.count ?? 0) 个习惯吗？", isPresented: $pendingBatchDelete) {
+            Button("删除", role: .destructive) { run(.delete, visible.filter { selection?.contains($0.id) == true }) }
+        } message: {
+            Text("打卡记录会一并删除。启用同步后，删除也会同步到手机。")
+        }
         .habitSheets(store: store, commands: commands, categories: categories)
+    }
+
+    private func toggle(_ habit: HabitItem) {
+        selection = (selection ?? []).symmetricDifference([habit.id])
+    }
+
+    private func run(_ action: HabitCommands.BatchAction, _ habits: [HabitItem]) {
+        selection = nil
+        store.report(commands.batch(action, habits), of: action)
     }
 }
 
@@ -74,32 +156,85 @@ struct HabitsContent: View {
     var onArchive: ((HabitItem) -> Void)?
     var onDelete: ((HabitItem) -> Void)?
     var layout: CardLayout = .single
+    /// 按日期 / 全部习惯；为 nil 时不显示切换（截图测试）。
+    var scope: Binding<HabitListStore.Scope>?
+    /// 全部进行中的习惯，状态是今天的。
+    var all: [HabitItem] = []
+    /// 没有列在所选日期里的习惯：平时只提示数量，搜索时列出匹配的。
+    var hidden: [HabitItem] = []
+    var categoryFilter: Binding<CategoryFilter> = .constant(CategoryFilter())
+    var selection: Set<String>?
+    var onToggle: ((HabitItem) -> Void)?
+    var reveal: Binding<String?> = .constant(nil)
     @Environment(\.palette) private var t
 
     private var selectedDay: HabitDay? { week.first { $0.date == selectedDate } }
+    private var showsAll: Bool { scope?.wrappedValue == .all }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        ScrollViewReader { proxy in
             ScrollView(.vertical) {
                 VStack(alignment: .leading, spacing: 18) {
-                    overview
+                    if let scope {
+                        PagePicker(title: "显示范围", selection: scope, options: HabitListStore.Scope.allCases, label: \.title)
+                            .frame(maxWidth: .infinity)
+                    }
+                    CategoryFilterBar(filter: categoryFilter, categories: categories)
+                    if !showsAll { overview }
                     if let errorMessage {
                         Text("读取习惯失败：\(errorMessage)").font(.callout).foregroundStyle(t.error)
                     }
-                    if daily.isEmpty && period.isEmpty && upcoming.isEmpty && !isLoading {
-                        emptyState
-                    }
-                    section(String(localized: "今日习惯"), daily)
-                    section(String(localized: "周期目标"), period)
-                    section(String(localized: "即将复习"), upcoming)
+                    if showsAll { allSections } else { daySections }
                 }
                 .readableWidth(layout.maxContentWidth)
                 .padding(.horizontal, 24)
                 .padding(.top, 16)
                 .padding(.bottom, 100)
             }
+            // 新建的习惯要等下一次读取才在列表里。
+            .onChange(of: reveal.wrappedValue.flatMap { id in all.first { $0.id == id }?.id }, initial: true) { _, id in
+                guard let id else { return }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+                    withAnimation { proxy.scrollTo(id, anchor: .center) }
+                    reveal.wrappedValue = nil
+                }
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    @ViewBuilder
+    private var daySections: some View {
+        let searching = !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        if daily.isEmpty && period.isEmpty && upcoming.isEmpty && !isLoading && !(searching && !hidden.isEmpty) {
+            emptyState(searching ? "没有找到匹配的习惯" : categoryFilter.wrappedValue.isActive
+                       ? "筛选的分类里，这一天没有需要打卡的习惯" : "这一天没有需要打卡的习惯")
+        }
+        section(String(localized: "今日习惯"), daily)
+        section(String(localized: "周期目标"), period)
+        section(String(localized: "即将复习"), upcoming)
+        if !hidden.isEmpty {
+            if searching {
+                section(String(localized: "这一天不用打卡的习惯"), hidden, today: true)
+            } else if let scope {
+                Button("还有 \(hidden.count) 个习惯这一天不用打卡，查看全部习惯") { scope.wrappedValue = .all }
+                    .buttonStyle(.link)
+                    .font(.callout)
+                    .frame(maxWidth: .infinity)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var allSections: some View {
+        if all.isEmpty && !isLoading {
+            emptyState(!searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "没有找到匹配的习惯"
+                       : categoryFilter.wrappedValue.isActive ? "筛选的分类里没有习惯" : "还没有习惯，点工具栏的「+」新建")
+        }
+        let groups = Dictionary(grouping: all, by: HabitTodayGroup.of)
+        ForEach(HabitTodayGroup.allCases) { group in
+            section(group.title, groups[group] ?? [], today: true)
+        }
     }
 
     /// 与 Android 一致：完成度圆环居中，下方一周日期条铺满（最宽 640），不加外框。
@@ -118,8 +253,9 @@ struct HabitsContent: View {
         .padding(.vertical, 8)
     }
 
+    /// `today` 为 true 时卡片显示的是今天的状态，不用打卡的写明原因。
     @ViewBuilder
-    private func section(_ title: String, _ items: [HabitItem]) -> some View {
+    private func section(_ title: String, _ items: [HabitItem], today: Bool = false) -> some View {
         if !items.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
                 Text(title)
@@ -129,17 +265,21 @@ struct HabitsContent: View {
                 LazyVGrid(columns: layout.columns, spacing: MiuixCard.gap) {
                     ForEach(items) { habit in
                         HabitCardRow(habit: habit, category: habit.categoryId.flatMap { categories[$0] },
-                                     onPrimaryAction: onPrimaryAction, onOpen: onOpen, onArchive: onArchive, onDelete: onDelete)
+                                     onPrimaryAction: onPrimaryAction, onOpen: onOpen, onArchive: onArchive, onDelete: onDelete,
+                                     reason: !today ? nil : HabitTexts.reason(habit)
+                                         ?? (habit.canApplyPrimaryAction ? nil : String(localized: "今天要打卡")),
+                                     selected: selection.map { $0.contains(habit.id) }, onToggle: onToggle)
+                            .id(habit.id)
                     }
                 }
             }
         }
     }
 
-    private var emptyState: some View {
+    private func emptyState(_ text: LocalizedStringKey) -> some View {
         VStack(spacing: 10) {
             Image(systemName: "target").font(.system(size: 36))
-            Text(searchText.isEmpty ? "这一天没有需要打卡的习惯" : "没有找到匹配的习惯").font(.callout)
+            Text(text).font(.callout)
         }
         .foregroundStyle(t.onSurfaceVariant)
         .frame(maxWidth: .infinity)
@@ -147,7 +287,7 @@ struct HabitsContent: View {
     }
 }
 
-/// 习惯卡片加上点按编辑与右键菜单（习惯页与「今天」页共用）。
+/// 习惯卡片加上点按编辑与右键菜单（习惯页、「今天」页与搜索页共用）。
 struct HabitCardRow: View {
     let habit: HabitItem
     let category: CategoryItem?
@@ -155,16 +295,25 @@ struct HabitCardRow: View {
     var onOpen: ((HabitItem) -> Void)?
     var onArchive: ((HabitItem) -> Void)?
     var onDelete: ((HabitItem) -> Void)?
+    /// 今天不用打卡的原因；没有时卡片显示周期与备注。
+    var reason: String?
+    /// 多选时是否选中；nil 表示不在多选状态。
+    var selected: Bool?
+    var onToggle: ((HabitItem) -> Void)?
 
     var body: some View {
-        HabitCard(habit: habit, category: category, onPrimaryAction: onPrimaryAction.map { action in { action(habit) } })
+        HabitCard(habit: habit, category: category, reason: reason, selected: selected,
+                  onPrimaryAction: onPrimaryAction.map { action in { action(habit) } })
             .contentShape(RoundedRectangle(cornerRadius: MiuixRadius.card))
-            .modifier(CardActivation(title: habit.name, open: onOpen.map { show in { show(habit) } }))
+            .modifier(CardActivation(title: habit.name, selected: selected, open: onOpen.map { show in { show(habit) } },
+                                     select: onToggle.map { toggle in { toggle(habit) } }))
             .contextMenu {
                 if onOpen != nil {
                     Button("编辑", systemImage: "pencil") { onOpen?(habit) }
+                    FocusStartMenu(target: .init(id: habit.id, isHabit: true))
                     Button("归档", systemImage: "archivebox") { onArchive?(habit) }
                     Divider()
+                    if let onToggle { Button("选择", systemImage: "checkmark.circle") { onToggle(habit) } }
                     Button("删除", systemImage: "trash", role: .destructive) { onDelete?(habit) }
                 }
             }
@@ -185,13 +334,7 @@ struct HabitSheets: ViewModifier {
                 }
                 .deadlinerTheme()
             }
-            .confirmationDialog("确定要删除习惯「\(store.pendingDelete?.name ?? "")」吗？", isPresented: Binding(
-                get: { store.pendingDelete != nil }, set: { if !$0 { store.pendingDelete = nil } }
-            ), presenting: store.pendingDelete) { habit in
-                Button("删除", role: .destructive) { commands.delete(habit.id) }
-            } message: { _ in
-                Text("打卡记录会一并删除。启用同步后，删除也会同步到手机。")
-            }
+            .confirmHabitDeletion($store.pendingDelete, name: \.name) { commands.delete($0.id) }
             .alert("操作失败", isPresented: Binding(get: { store.actionError != nil }, set: { if !$0 { store.actionError = nil } })) {
                 Button("好", role: .cancel) {}
             } message: {
@@ -204,6 +347,18 @@ extension View {
     func habitSheets(store: HabitListStore, commands: HabitCommands, categories: [String: CategoryItem]) -> some View {
         modifier(HabitSheets(store: store, commands: commands, categories: categories))
     }
+
+    /// 删除一个习惯前的确认，进行中的和归档的习惯共用。
+    func confirmHabitDeletion<Habit>(_ habit: Binding<Habit?>, name: KeyPath<Habit, String>,
+                                     delete: @escaping (Habit) -> Void) -> some View {
+        confirmationDialog("确定要删除习惯「\(habit.wrappedValue?[keyPath: name] ?? "")」吗？", isPresented: Binding(
+            get: { habit.wrappedValue != nil }, set: { if !$0 { habit.wrappedValue = nil } }
+        ), presenting: habit.wrappedValue) { habit in
+            Button("删除", role: .destructive) { delete(habit) }
+        } message: { _ in
+            Text("打卡记录会一并删除。启用同步后，删除也会同步到手机。")
+        }
+    }
 }
 
 extension HabitListStore {
@@ -215,12 +370,70 @@ extension HabitListStore {
     func archive(_ habit: HabitItem, commands: HabitCommands) {
         do { try commands.archive(habit.id) } catch { actionError = error.localizedDescription }
     }
+
+    /// 给今天打卡（「全部习惯」和搜索结果）。
+    func applyToday(_ habit: HabitItem, commands: HabitCommands) {
+        do { try commands.applyPrimaryAction(habit.id) } catch { actionError = error.localizedDescription }
+    }
+
+    /// 批量操作的结果：成功的用底部提示告知，失败的列出是哪些、为什么。
+    func report(_ result: HabitCommands.BatchResult, of action: HabitCommands.BatchAction) {
+        let text: String? = switch action {
+        case .checkIn where result.done == 0: result.skipped > 0 ? String(localized: "选中的习惯都已经打过卡") : nil
+        case .checkIn where result.skipped > 0: String(localized: "已为 \(result.done) 个习惯打卡，另有 \(result.skipped) 个已经打过")
+        case .checkIn: String(localized: "已为 \(result.done) 个习惯打卡")
+        case .archive: result.done > 0 ? String(localized: "已归档 \(result.done) 个习惯") : nil
+        case .delete: result.done > 0 ? String(localized: "已删除 \(result.done) 个习惯") : nil
+        }
+        if let text { show(notice: text) }
+        guard !result.failures.isEmpty else { return }
+        let listed = result.failures.prefix(5).joined(separator: "\n") + (result.failures.count > 5 ? "\n…" : "")
+        actionError = String(localized: "有 \(result.failures.count) 个习惯没有处理：") + "\n" + listed
+    }
+}
+
+/// 多选时底部的批量操作栏，与任务页一致。打卡只作用于能打卡、还没完成的习惯。
+struct HabitBatchBar: View {
+    let habits: [HabitItem]
+    let selection: Set<String>
+    var onSelect: (Set<String>) -> Void = { _ in }
+    var onCheckIn: ([HabitItem]) -> Void = { _ in }
+    var onArchive: ([HabitItem]) -> Void = { _ in }
+    var onDelete: () -> Void = {}
+    var onCancel: () -> Void = {}
+
+    var body: some View {
+        let selected = habits.filter { selection.contains($0.id) }
+        let checkable = selected.filter { $0.canApplyPrimaryAction && !$0.isCompleted }
+        let allSelected = !habits.isEmpty && selected.count == habits.count
+        HStack(spacing: 10) {
+            Button(allSelected ? "全不选" : "全选") { onSelect(allSelected ? [] : Set(habits.map(\.id))) }
+            Divider().frame(height: 18)
+            Button(checkable.isEmpty ? "打卡" : "打卡 \(checkable.count)", systemImage: "checkmark") { onCheckIn(checkable) }
+                .disabled(checkable.isEmpty)
+                .help("已经完成的和今天不用打卡的会跳过；计量习惯各记录一次")
+            Button(selected.isEmpty ? "归档" : "归档 \(selected.count)", systemImage: "archivebox") { onArchive(selected) }
+                .disabled(selected.isEmpty)
+            Button("删除", systemImage: "trash", role: .destructive, action: onDelete)
+                .disabled(selected.isEmpty)
+            Divider().frame(height: 18)
+            Button("取消", action: onCancel)
+        }
+        .buttonStyle(.borderless)
+        .padding(.horizontal, 18)
+        .frame(height: 44)
+        .deadlinerGlass(in: Capsule())
+        .padding(.bottom, 24)
+    }
 }
 
 /// 习惯卡片：与任务卡片同样的 76 高、24 圆角；进度条显示目标完成比例。
 struct HabitCard: View {
     let habit: HabitItem
     let category: CategoryItem?
+    /// 今天不用打卡的原因，写在第二行；这时右上角显示周期。
+    var reason: String?
+    var selected: Bool?
     var onPrimaryAction: (() -> Void)?
     @Environment(\.palette) private var t
     @State private var hovering = false
@@ -232,9 +445,11 @@ struct HabitCard: View {
             Button { onPrimaryAction?() } label: { actionIcon }
                 .buttonStyle(.plain)
                 .disabled(!habit.canApplyPrimaryAction || onPrimaryAction == nil)
-                .accessibilityLabel(Text(verbatim: HabitTexts.actionHelp(habit)))
+                // 多选时点圆圈也是选中卡片。
+                .allowsHitTesting(selected == nil)
+                .accessibilityLabel(Text(verbatim: reason ?? HabitTexts.actionHelp(habit)))
                 .accessibilityValue(Text(verbatim: habit.name))
-                .help(HabitTexts.actionHelp(habit))
+                .help(reason ?? HabitTexts.actionHelp(habit))
 
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 6) {
@@ -243,19 +458,21 @@ struct HabitCard: View {
                         .foregroundStyle(t.onSurface)
                         .lineLimit(1)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                    Text(HabitTexts.side(habit))
+                    Text(reason == nil ? HabitTexts.side(habit) : HabitTexts.schedule(habit))
                         .font(.system(size: 12))
                         .foregroundStyle(t.onSurface.opacity(0.85))
                         .lineLimit(1)
                         .fixedSize()
+                        // 右上角留给多选的圆圈。
+                        .padding(.trailing, selected == nil ? 0 : 20)
                 }
                 Spacer(minLength: 0)
                 HStack(spacing: 6) {
                     if let category { CategoryChip(category: category) }
                     CountPill(text: HabitTexts.progress(habit))
-                    Text(habit.note)
+                    Text([reason, habit.note.isEmpty ? nil : habit.note].compactMap { $0 }.joined(separator: " · "))
                         .font(.system(size: 12))
-                        .foregroundStyle(t.onSurfaceVariant)
+                        .foregroundStyle(reason == nil ? t.onSurfaceVariant : t.onSurface)
                         .lineLimit(1)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -279,6 +496,21 @@ struct HabitCard: View {
         }
         .clipShape(RoundedRectangle(cornerRadius: MiuixRadius.card, style: .continuous))
         .opacity(habit.isDue ? 1 : 0.7)
+        .overlay {
+            if let selected {
+                RoundedRectangle(cornerRadius: MiuixRadius.card, style: .continuous)
+                    .strokeBorder(selected ? t.primary : t.onSurface.opacity(0.15), lineWidth: selected ? 2.5 : 1)
+            }
+        }
+        .overlay(alignment: .topTrailing) {
+            if let selected {
+                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                    .font(.title3)
+                    .foregroundStyle(selected ? t.primary : t.onSurfaceVariant)
+                    .background(Circle().fill(t.cardBase).padding(2))
+                    .padding(8)
+            }
+        }
         .shadow(color: .black.opacity(t.isDark ? 0 : (hovering ? 0.08 : 0.04)), radius: hovering ? 7 : 1, y: hovering ? 4 : 1)
         .offset(y: hovering ? -1 : 0)
         .animation(.easeOut(duration: 0.15), value: hovering)
@@ -363,12 +595,14 @@ enum HabitDates {
     private static let parser: DateFormatter = {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = .current
+        // 应用开着时系统时区可能会变。
+        formatter.timeZone = .autoupdatingCurrent
         formatter.dateFormat = "yyyy-MM-dd"
         return formatter
     }()
 
-    static func date(_ raw: String) -> Date? { parser.date(from: raw) }
+    /// 当天的零点。有的地区在零点拨快时钟，那天没有零点，取当天的第一个时刻。
+    static func date(_ raw: String) -> Date? { parser.date(from: raw) ?? CoreDates.parseLocal(raw + "T00:00") }
     static func string(_ date: Date) -> String { parser.string(from: date) }
     static func isToday(_ raw: String) -> Bool { raw == string(Date()) }
 

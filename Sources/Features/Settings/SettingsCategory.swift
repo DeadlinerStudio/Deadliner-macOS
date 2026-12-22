@@ -2,7 +2,7 @@ import SwiftUI
 
 /// 设置左侧的分类（参照「系统设置」）。选中的分类记在 `storageKey`。
 enum SettingsCategory: String, CaseIterable, Identifiable {
-    case sync, notifications, lifi, backup, today, menuBar, taskCard, appearance, about
+    case general, sync, notifications, lifi, backup, today, menuBar, taskCard, appearance, about
 
     static let storageKey = "settings.category"
     /// 一次性的「打开这个分类」请求：设置页（卡片布局）读到后进入该分类并清空。
@@ -17,6 +17,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
+        case .general: String(localized: "通用")
         case .sync: String(localized: "同步")
         case .notifications: String(localized: "通知")
         case .lifi: "Lifi AI"
@@ -32,6 +33,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
     /// 分类标题下的一句说明。
     var subtitle: String {
         switch self {
+        case .general: String(localized: "登录这台 Mac 时是否自动打开。")
         case .sync: String(localized: "通过 WebDAV 与手机同步任务、习惯和专注记录。")
         case .notifications: String(localized: "任务到期与习惯打卡的系统通知。")
         case .lifi: String(localized: "AI 助手、快速添加的 AI 识别与记忆。")
@@ -46,6 +48,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
 
     var systemImage: String {
         switch self {
+        case .general: "gearshape.fill"
         case .sync: "arrow.triangle.2.circlepath"
         case .notifications: "bell.badge.fill"
         case .lifi: "sparkles"
@@ -60,6 +63,7 @@ enum SettingsCategory: String, CaseIterable, Identifiable {
 
     var tint: Color {
         switch self {
+        case .general: .gray
         case .sync: .blue
         case .notifications: .red
         case .lifi: .purple

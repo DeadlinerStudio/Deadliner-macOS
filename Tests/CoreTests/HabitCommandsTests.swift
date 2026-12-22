@@ -117,11 +117,13 @@ final class HabitCommandsTests: XCTestCase {
         XCTAssertNil(commands.draft(for: uid))
     }
 
-    func testFocusStoreReadsEmptyDatabase() {
+    func testFocusStoreReadsEmptyDatabase() async {
         let focus = FocusStore(database: container.database)
         focus.refresh()
         XCTAssertEqual(focus.allTime, .init(totalSeconds: 0, sessionCount: 0))
-        XCTAssertTrue(focus.sessions.isEmpty)
+        let history = await focus.history(limit: 50)
+        XCTAssertEqual(history, .init(days: [], count: 0, seconds: 0, todaySeconds: 0, hasMore: false))
+        focus.stop()
         XCTAssertEqual(FocusTexts.duration(5400), localizedExpectation("1小时30分", "1h 30m"))
         XCTAssertEqual(FocusTexts.duration(1500), localizedExpectation("25分钟", "25 min"))
     }

@@ -30,6 +30,7 @@ struct TaskItem: Identifiable, Equatable {
     /// 已归档的任务按「已完成」显示，放弃后归档的按「已放弃」显示。
     var isCompleted: Bool { state == .completed || state == .archived }
     var isAbandoned: Bool { state == .abandoned || state == .abandonedArchived }
+    var isArchived: Bool { state == .archived || state == .abandonedArchived }
 }
 
 extension TaskItem {

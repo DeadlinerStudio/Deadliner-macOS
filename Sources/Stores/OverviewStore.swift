@@ -90,6 +90,8 @@ final class OverviewStore {
     struct FocusPoint: Identifiable, Equatable {
         let start: String
         let seconds: Int
+        var taskSeconds = 0
+        var habitSeconds = 0
         var id: String { start }
     }
 
@@ -221,7 +223,7 @@ final class OverviewStore {
     private func refreshFocus() {
         let overview = database.focusStatistics.overview()
         func points(_ list: [FocusDurationPoint]) -> [FocusPoint] {
-            list.map { FocusPoint(start: $0.startDate, seconds: Int($0.durationSeconds)) }
+            list.map(FocusPoint.init(core:))
         }
         focus = FocusTrend(todaySeconds: Int(overview.today.totalDurationSeconds),
                            weekSeconds: Int(overview.thisWeek.totalDurationSeconds),
@@ -245,7 +247,7 @@ final class OverviewStore {
             totalSeconds: Int(snapshot.summary.totalDurationSeconds),
             sessions: Int(snapshot.summary.sessionCount),
             activeDays: Int(snapshot.summary.activeDayCount),
-            daily: snapshot.daily.map { FocusPoint(start: $0.startDate, seconds: Int($0.durationSeconds)) },
+            daily: snapshot.daily.map(FocusPoint.init(core:)),
             categories: snapshot.categories
                 .map { (title: $0.categoryTitle ?? String(localized: "未分类"), seconds: Int($0.durationSeconds)) }
                 .filter { $0.seconds > 0 }
@@ -477,5 +479,20 @@ final class OverviewStore {
             previousOverdueTasks: Int(m.previousOverdueTasks),
             completedTitles: titles
         )
+    }
+}
+
+extension OverviewStore.FocusPoint {
+    init(core point: FocusDurationPoint) {
+        self.init(start: point.startDate, seconds: Int(point.durationSeconds),
+                  taskSeconds: Int(point.durationByTarget?.taskDurationSeconds ?? 0),
+                  habitSeconds: Int(point.durationByTarget?.habitDurationSeconds ?? 0))
+    }
+
+    /// 悬停气泡里的文字：总时长，下面写明任务和习惯各多少；只有其中一种时合成一行。
+    var hoverLines: [String] {
+        let parts = [taskSeconds > 0 ? String(localized: "任务 \(FocusTexts.duration(taskSeconds))") : nil,
+                     habitSeconds > 0 ? String(localized: "习惯 \(FocusTexts.duration(habitSeconds))") : nil].compactMap { $0 }
+        return parts.count == 1 ? parts : [FocusTexts.duration(seconds)] + (parts.isEmpty ? [] : [parts.joined(separator: " · ")])
     }
 }

@@ -30,6 +30,7 @@ final class TaskListSnapshotTests: XCTestCase {
             let hosting = NSHostingView(rootView: view)
             hosting.frame = NSRect(origin: .zero, size: size)
             let window = NSWindow(contentRect: hosting.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+            window.animationBehavior = .none
             window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
             window.contentView = hosting
             window.setFrameOrigin(NSPoint(x: -10_000, y: -10_000))
@@ -133,8 +134,8 @@ final class TaskListSnapshotTests: XCTestCase {
         }
     }
 
-    /// 习惯编辑器与专注页截图（占位数据）。
-    func testRenderHabitEditorAndFocus() throws {
+    /// 习惯编辑器截图（占位数据）。
+    func testRenderHabitEditor() throws {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("deadliner-snapshot-db-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -152,25 +153,12 @@ final class TaskListSnapshotTests: XCTestCase {
         draft.targetCount = 2000
         draft.reminderEnabled = true
         let categories = CategoryCommands(database: container.database) {}.list()
-        let sessions: [FocusStore.Session] = (0..<5).map { index in
-            let start = now.addingTimeInterval(Double(-index) * 9000)
-            return .init(id: "\(index)", title: "示例任务 \(index + 1)", isHabit: index == 2, isCountdown: index % 2 == 0,
-                         startedAt: start, endedAt: start.addingTimeInterval(1500), durationSeconds: 1500,
-                         completionKind: index == 0 ? "FOCUS_AND_TASK_COMPLETED" : "FOCUS_ONLY")
-        }
         for (scheme, tokens) in [(ColorScheme.light, DeadlinerPalette.light), (ColorScheme.dark, DeadlinerPalette.dark)] {
             let suffix = scheme == .dark ? "dark" : "light"
             try capture(
                 HabitEditorSheet(commands: HabitCommands(database: container.database) {}, categories: categories, draft: draft) {}
                     .environment(\.palette, tokens).environment(\.colorScheme, scheme),
                 size: NSSize(width: 540, height: 700), scheme: scheme, name: "habit-editor-\(suffix)"
-            )
-            try capture(
-                FocusContent(today: .init(totalSeconds: 3000, sessionCount: 2), thisWeek: .init(totalSeconds: 27000, sessionCount: 14),
-                             thisMonth: .init(totalSeconds: 90000, sessionCount: 51), allTime: .init(totalSeconds: 540000, sessionCount: 300),
-                             sessions: sessions)
-                    .environment(\.palette, tokens).environment(\.colorScheme, scheme),
-                size: NSSize(width: 1000, height: 640), scheme: scheme, name: "focus-\(suffix)"
             )
         }
     }
@@ -192,11 +180,11 @@ final class TaskListSnapshotTests: XCTestCase {
                                   defaults: defaults) {}
         // 只构造、不启动：不注册系统通知，也不读写真实数据。
         let backup = LocalBackup(database: container.database)
-        let notifications = NotificationController(database: container.database) { _, _ in }
+        let notifications = NotificationController(database: container.database) { _ in }
         for (scheme, tokens) in [(ColorScheme.light, DeadlinerPalette.light), (ColorScheme.dark, DeadlinerPalette.dark)] {
             for category in SettingsCategory.allCases {
                 try await captureGlass(
-                    SettingsView(sync: sync, backup: backup, notifications: notifications, pinnedCategory: category)
+                    SettingsView(sync: sync, backup: backup, notifications: notifications, loginItem: FakeLoginItem(), pinnedCategory: category)
                         .environment(\.palette, tokens).environment(\.colorScheme, scheme),
                     size: NSSize(width: 820, height: 720), scheme: scheme,
                     name: "settings-\(category.rawValue)-\(scheme == .dark ? "dark" : "light")"
@@ -206,7 +194,7 @@ final class TaskListSnapshotTests: XCTestCase {
             for pinned in [nil, SettingsCategory.today] {
                 try await captureGlass(
                     NavigationSplitView { Text("侧栏") } detail: {
-                        SettingsView(sync: sync, backup: backup, notifications: notifications, pinnedCategory: pinned, layout: .page)
+                        SettingsView(sync: sync, backup: backup, notifications: notifications, loginItem: FakeLoginItem(), pinnedCategory: pinned, layout: .page)
                     }
                     .environment(\.palette, tokens).environment(\.colorScheme, scheme),
                     size: NSSize(width: 1100, height: 640), scheme: scheme,
@@ -458,7 +446,7 @@ final class TaskListSnapshotTests: XCTestCase {
                       weekdaysMask: nil, isDue: true, dueReason: "DUE", hintKind: nil, daysUntil: nil)
         }
         let now = self.now
-        let focusDays = (0..<7).map { FocusStore.DayPoint(date: HabitDates.string(now.addingTimeInterval(Double($0 - 6) * 86400)), seconds: [1800, 5400, 0, 7200, 3600, 9000, 2400][$0]) }
+        let focusDays = (0..<7).map { OverviewStore.FocusPoint(start: HabitDates.string(now.addingTimeInterval(Double($0 - 6) * 86400)), seconds: [1800, 5400, 0, 7200, 3600, 9000, 2400][$0]) }
         let summary = MenuBarSummary.make(
             tasks: sampleTasks, habits: [habit("h1", "示例习惯 A", done: 1, target: 1), habit("h2", "示例习惯 B", done: 500, target: 2000, quantity: true)],
             today: HabitDay(date: "x", completed: 1, total: 2, fraction: 0.5), focusTodaySeconds: 4800, focusDays: focusDays, now: now
@@ -526,7 +514,7 @@ final class TaskListSnapshotTests: XCTestCase {
                       habit("2", "示例习惯 B", done: 500, target: 2000, quantity: true),
                       habit("3", "示例习惯 C", done: 0, target: 1, category: "c3")]
         let now = self.now
-        let focusDays = (0..<7).map { FocusStore.DayPoint(date: HabitDates.string(now.addingTimeInterval(Double($0 - 6) * 86400)), seconds: [1800, 5400, 0, 7200, 3600, 9000, 2400][$0]) }
+        let focusDays = (0..<7).map { OverviewStore.FocusPoint(start: HabitDates.string(now.addingTimeInterval(Double($0 - 6) * 86400)), seconds: [1800, 5400, 0, 7200, 3600, 9000, 2400][$0]) }
         let summary = MenuBarSummary.make(tasks: sampleTasks, habits: Array(habits.prefix(2)),
                                           today: HabitDay(date: "x", completed: 1, total: 2, fraction: 0.5),
                                           focusTodaySeconds: 4800, focusDays: focusDays, now: now, focusWeekSeconds: 21600)
@@ -587,8 +575,8 @@ final class TaskListSnapshotTests: XCTestCase {
         for scheme in [ColorScheme.light, .dark] {
             let name = "quick-add-invalid-\(scheme == .dark ? "dark" : "light")"
             let view = QuickAddSheet(lifi: model.lifi, taskCommands: model.taskCommands, habitCommands: model.habitCommands,
-                                     openTaskEditor: { _ in }, openHabitEditor: { _ in }, onAdded: { _ in }, onClose: {}, entry: entry)
-            try capture(view.deadlinerTheme().environment(\.colorScheme, scheme), size: NSSize(width: 460, height: 380),
+                                     categoryCommands: model.categoryCommands, openTaskEditor: { _ in }, openHabitEditor: { _ in }, onAdded: { _ in }, onClose: {}, entry: entry)
+            try capture(view.deadlinerTheme().environment(\.colorScheme, scheme), size: NSSize(width: 480, height: 420),
                         scheme: scheme, name: name)
             XCTAssertGreaterThan(try redPixels(name), 25, name)
         }
@@ -622,9 +610,9 @@ final class TaskListSnapshotTests: XCTestCase {
         for scheme in [ColorScheme.light, .dark] {
             let suffix = scheme == .dark ? "dark" : "light"
             try capture(QuickAddSheet(lifi: model.lifi, taskCommands: model.taskCommands, habitCommands: model.habitCommands,
-                                      openTaskEditor: { _ in }, openHabitEditor: { _ in }, onAdded: { _ in }, onClose: {}, entry: entry)
+                                      categoryCommands: model.categoryCommands, openTaskEditor: { _ in }, openHabitEditor: { _ in }, onAdded: { _ in }, onClose: {}, entry: entry)
                             .deadlinerTheme().environment(\.colorScheme, scheme),
-                        size: NSSize(width: 460, height: 380), scheme: scheme, name: "quick-add-review-\(suffix)")
+                        size: NSSize(width: 480, height: 420), scheme: scheme, name: "quick-add-review-\(suffix)")
             try capture(TaskEditorSheet(commands: model.taskCommands, categoryCommands: model.categoryCommands,
                                         draft: TaskDraft(title: localizedExpectation("示例任务", "Example task"), startAt: start,
                                                          dueAt: start.addingTimeInterval(-3600))) {}
@@ -724,7 +712,7 @@ final class TaskListSnapshotTests: XCTestCase {
             try sheet(TaskDetailSheet(taskId: id, task: model.taskCommands.item, category: { $0 == category.id ? category : nil },
                                       commands: model.taskCommands, onEdit: {}, onShare: {}, onShareAndroid: {}, onClose: {}),
                       480, 600, "task-detail", titled: true)
-            try sheet(CategoryBrowserSheet(commands: model.categoryCommands, onClose: {}, openTask: { _ in }, filterTasks: { _ in }),
+            try sheet(CategoryBrowserSheet(model: model, onClose: {}, filterTasks: { _ in }),
                       520, 600, "categories", titled: true)
             try sheet(OnboardingView(openSyncSettings: {}, notificationsChanged: {}, finish: {}), 560, 440, "onboarding")
             try sheet(ProfileSheet(store: model.profile, onClose: {}), 380, 300, "profile")
@@ -751,6 +739,7 @@ final class TaskListSnapshotTests: XCTestCase {
         hosting.frame = NSRect(origin: .zero, size: size)
         let style: NSWindow.StyleMask = titled ? [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView] : [.borderless]
         let window = NSWindow(contentRect: hosting.frame, styleMask: style, backing: .buffered, defer: false)
+        window.animationBehavior = .none
         if titled {
             hosting.sceneBridgingOptions = .all
             window.toolbarStyle = .unified
@@ -787,6 +776,7 @@ final class TaskListSnapshotTests: XCTestCase {
         let hosting = NSHostingView(rootView: view)
         let style: NSWindow.StyleMask = titled ? [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView] : [.borderless]
         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: style, backing: .buffered, defer: false)
+        window.animationBehavior = .none
         if titled {
             hosting.sceneBridgingOptions = .all
             window.toolbarStyle = .unified
@@ -796,7 +786,12 @@ final class TaskListSnapshotTests: XCTestCase {
         // ScreenCaptureKit 要求窗口与显示器有交集。置于桌面后面，不盖住用户窗口或接收点击。
         window.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopWindow)) - 1)
         window.ignoresMouseEvents = true
-        window.center()
+        // 截图大小跟着窗口所在屏幕的倍率走，center() 会用当前有焦点的屏幕：焦点在普通分辨率的外接屏上时，图只有一半大小。
+        // 所以固定放在倍率最高的屏幕中间；切换桌面空间时也留在原处，否则窗口滑出屏幕，ScreenCaptureKit 报 -3811。
+        window.collectionBehavior = [.canJoinAllSpaces, .stationary]
+        if let screen = NSScreen.screens.max(by: { $0.backingScaleFactor < $1.backingScaleFactor }) {
+            window.setFrameOrigin(NSPoint(x: screen.frame.midX - window.frame.width / 2, y: screen.frame.midY - window.frame.height / 2))
+        }
         window.orderBack(nil)
         defer { window.orderOut(nil) }
         hosting.layoutSubtreeIfNeeded()

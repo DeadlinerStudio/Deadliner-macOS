@@ -84,7 +84,7 @@ final class ParityRoundTwoTests: XCTestCase {
             PlannedNotification(id: "deadliner.h", ownerUid: "h", kind: "HABIT_DUE", title: "示例习惯", body: "该打卡了", fireAt: fire),
         ], now: Date())
         XCTAssertEqual(requests.first { $0.identifier == "deadliner.a" }?.content.categoryIdentifier, TaskNotificationActions.categoryId)
-        XCTAssertEqual(requests.first { $0.identifier == "deadliner.h" }?.content.categoryIdentifier, "")
+        XCTAssertEqual(requests.first { $0.identifier == "deadliner.h" }?.content.categoryIdentifier, TaskNotificationActions.habitCategoryId)
 
         // 之前排的没有按钮：比较时视为不同，会重新添加一次。
         let old = UNMutableNotificationContent()
@@ -110,7 +110,7 @@ final class ParityRoundTwoTests: XCTestCase {
         let now = Date()
         let uid = try task("示例：稍后提醒", due: now.addingTimeInterval(6.5 * 3600))
         let center = FakeNotificationCenter()
-        let controller = NotificationController(database: container.database) { _, _ in }
+        let controller = NotificationController(database: container.database) { _ in }
         let content = UNMutableNotificationContent()
         content.title = "示例：稍后提醒"
         content.userInfo = ["ownerUid": uid, "kind": "TASK_DUE"]

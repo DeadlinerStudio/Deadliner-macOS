@@ -222,6 +222,8 @@ struct DeadlinerDatePickerPanel: View {
     let components: DeadlinerDatePickerMode
     let bounds: DatePickerBounds
     let allowsNone: Bool
+    /// 空着不能点「完成」：要选一个时间，或明确点「不设时间」。
+    let needsChoice: Bool
     let defaultValue: () -> Date
     var now: Date = Date()
     var close: () -> Void
@@ -231,11 +233,12 @@ struct DeadlinerDatePickerPanel: View {
     @Environment(\.palette) private var t
 
     init(selection: Binding<Date?>, components: DeadlinerDatePickerMode, bounds: DatePickerBounds, allowsNone: Bool,
-         defaultValue: @escaping () -> Date, now: Date = Date(), close: @escaping () -> Void) {
+         needsChoice: Bool = false, defaultValue: @escaping () -> Date, now: Date = Date(), close: @escaping () -> Void) {
         _selection = selection
         self.components = components
         self.bounds = bounds
         self.allowsNone = allowsNone
+        self.needsChoice = needsChoice
         self.defaultValue = defaultValue
         self.now = now
         self.close = close
@@ -268,14 +271,16 @@ struct DeadlinerDatePickerPanel: View {
             }
             if components.hasTime { timeRow }
             HStack {
-                Text(selection.map { DeadlinerDateMath.label($0, mode: components, now: now) } ?? String(localized: "未设置"))
+                Text(selection.map { DeadlinerDateMath.label($0, mode: components, now: now) }
+                     ?? (needsChoice ? String(localized: "请选择时间，或点「不设时间」") : String(localized: "未设置")))
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
                 Spacer()
-                Button("完成") { commitTime(); close() }
+                Button("完成", action: finish)
                     .keyboardShortcut(.defaultAction)
                     .controlSize(.small)
+                    .disabled(isUndecided)
             }
         }
         .padding(14)
@@ -304,7 +309,7 @@ struct DeadlinerDatePickerPanel: View {
                 .background(t.fieldBg, in: RoundedRectangle(cornerRadius: 7))
                 .overlay(RoundedRectangle(cornerRadius: 7).stroke(timeFocused ? t.primary : .clear, lineWidth: 1.5))
                 .focused($timeFocused)
-                .onSubmit { commitTime(); close() }
+                .onSubmit(finish)
                 .accessibilityLabel("时间，时:分")
         }
     }
@@ -324,6 +329,14 @@ struct DeadlinerDatePickerPanel: View {
         let base = selection ?? defaultValue()
         selection = DeadlinerDateMath.clamp(DeadlinerDateMath.setTime(hour: hour, minute: minute, on: base), to: bounds, mode: components)
         timeText = selection.map { Self.timeString($0) } ?? ""
+    }
+
+    private var isUndecided: Bool { needsChoice && selection == nil && DeadlinerDateMath.parseTime(timeText) == nil }
+
+    private func finish() {
+        guard !isUndecided else { return }
+        commitTime()
+        close()
     }
 
     /// 把输入框里的文字写回；无法解析时恢复原值。

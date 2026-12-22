@@ -83,7 +83,8 @@ enum GlowStyle: String, CaseIterable, Identifiable {
         switch self {
         case .immersive: String(localized: "沉浸")
         case .vivid: String(localized: "幻彩")
-        case .off: String(localized: "关闭")
+        // 不与「关闭」按钮共用 key：英文这里是 Off，按钮是 Close。
+        case .off: String(localized: "浮光关闭", defaultValue: "关闭")
         }
     }
 }
