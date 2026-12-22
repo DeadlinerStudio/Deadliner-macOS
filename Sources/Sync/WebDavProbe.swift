@@ -15,12 +15,12 @@ struct WebDavProbe {
 
     let settings: SyncSettings
     let password: String
-    var session: URLSession = .shared
+    var session: URLSession = DAVSession.shared
 
     func run() async -> [Check] {
         var checks: [Check] = []
         let base = settings.normalizedURL
-        guard let baseURL = URL(string: base) else {
+        guard settings.validationError == nil, !password.isEmpty, let baseURL = URL(string: base) else {
             return [Check(id: "url", title: String(localized: "服务器地址"), state: .failed, detail: String(localized: "地址格式不正确"))]
         }
         checks.append(settings.usesHTTPS
@@ -70,8 +70,7 @@ struct WebDavProbe {
         }
 
         // 4. 写入与条件写入
-        let probe = directory.appendingPathComponent(".mac-probe-\(UUID().uuidString.prefix(8)).txt")
-        defer { Task { _ = await send("DELETE", probe) } }
+        let probe = directory.appendingPathComponent(".mac-probe-\(UUID().uuidString).txt")
         let created = await send("PUT", probe, body: Data("probe-1".utf8), headers: ["If-None-Match": "*"])?.status ?? 0
         guard (200..<300).contains(created) else {
             checks.append(Check(id: "write", title: String(localized: "写入文件"), state: .failed, detail: String(localized: "无法写入（HTTP \(created)）")))
@@ -79,6 +78,18 @@ struct WebDavProbe {
         }
         checks.append(Check(id: "write", title: String(localized: "写入文件"), state: .ok, detail: String(localized: "可以写入")))
 
+        checks += await checkVersions(at: probe)
+        // 只有确认创建成功后才有清理权限。上层取消也不能中断清理，且返回前须等待结果。
+        let cleanup = await Task { await send("DELETE", probe)?.status ?? 0 }.value
+        if cleanup != 404 && !(200..<300).contains(cleanup) {
+            checks.append(Check(id: "cleanup", title: String(localized: "清理临时文件"), state: .warning,
+                                detail: String(localized: "未能删除检测文件（HTTP \(cleanup)）")))
+        }
+        return checks
+    }
+
+    private func checkVersions(at probe: URL) async -> [Check] {
+        var checks: [Check] = []
         let duplicate = await send("PUT", probe, body: Data("probe-2".utf8), headers: ["If-None-Match": "*"])?.status ?? 0
         checks.append(duplicate == 412
             ? Check(id: "createOnly", title: String(localized: "仅新建（If-None-Match）"), state: .ok, detail: String(localized: "已存在的文件不会被覆盖"))
@@ -88,7 +99,7 @@ struct WebDavProbe {
         // 5. 版本号（ETag）。部分服务器只在 GET 时返回 ETag。
         let head = await send("HEAD", probe)
         let get = await send("GET", probe)
-        guard let etag = head?.etag ?? get?.etag else {
+        guard let etag = get?.etag ?? head?.etag else {
             checks.append(Check(id: "etag", title: String(localized: "版本号（ETag）"), state: .failed, detail: String(localized: "服务器没有返回 ETag，无法安全地合并修改")))
             return checks
         }
@@ -121,7 +132,8 @@ struct WebDavProbe {
         let token = Data("\(settings.username):\(password)".utf8).base64EncodedString()
         request.setValue("Basic \(token)", forHTTPHeaderField: "Authorization")
         for (key, value) in headers { request.setValue(value, forHTTPHeaderField: key) }
-        guard let (_, response) = try? await session.data(for: request), let http = response as? HTTPURLResponse else { return nil }
-        return Response(status: http.statusCode, etag: http.value(forHTTPHeaderField: "ETag"))
+        guard let (_, response) = try? await session.data(for: request, delegate: DAVSession.direct), let http = response as? HTTPURLResponse else { return nil }
+        let tag = http.value(forHTTPHeaderField: "ETag")?.trimmingCharacters(in: .whitespacesAndNewlines)
+        return Response(status: http.statusCode, etag: (200..<300).contains(http.statusCode) && tag?.isEmpty == false ? tag : nil)
     }
 }

@@ -8,13 +8,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Used to add tasks to your calendar and to import tasks from calendar events. Accessed only when you click the related buttons."
+            "value": "Add tasks to Calendar and import events. Once authorized, the Standard and Full Today views automatically read your daily agenda. Requesting a Lifi plan sends event titles and times to your chosen AI service."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "用于把任务添加到日历，以及从日历事件导入任务。只在你点按相关按钮时访问。"
+            "value": "用于向日历添加任务和导入日历事件。授权后，「今天」页的标准和完整样式会自动读取当天日程。主动请求 Lifi 今日建议时，日程标题和时间会发送给你配置的 AI 服务。"
           }
         }
       }
@@ -26,13 +26,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Used to add tasks to your calendar and to import tasks from calendar events. Accessed only when you click the related buttons."
+            "value": "Add tasks to Calendar and import events. Once authorized, the Standard and Full Today views automatically read your daily agenda. Requesting a Lifi plan sends event titles and times to your chosen AI service."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "用于把任务添加到日历，以及从日历事件导入任务。只在你点按相关按钮时访问。"
+            "value": "用于向日历添加任务和导入日历事件。授权后，「今天」页的标准和完整样式会自动读取当天日程。主动请求 Lifi 今日建议时，日程标题和时间会发送给你配置的 AI 服务。"
           }
         }
       }

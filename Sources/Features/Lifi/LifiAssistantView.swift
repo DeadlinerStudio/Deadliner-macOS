@@ -95,9 +95,7 @@ struct LifiAssistantView: View {
     }
 
     private func send() {
-        let text = input
-        input = ""
-        store.send(text)
+        if store.send(input) { input = "" }
     }
 
     @ViewBuilder
@@ -130,7 +128,7 @@ struct LifiAssistantView: View {
                 } else {
                     HStack {
                         Button("允许一次") { store.resolve(id, .once) }.buttonStyle(.borderedProminent)
-                        if title.hasPrefix(String(localized: "允许读取")) {
+                        if store.isReadApproval(id) {
                             Button("记住本会话") { store.resolve(id, .session) }
                             Button("永久开启") { store.resolve(id, .always) }
                         }

@@ -1,6 +1,71 @@
 import SwiftUI
 import Shared
 
+/// Local parsing is synchronous. Only the latest AI request for an unmodified sheet may replace the preview.
+@MainActor
+@Observable
+final class QuickAddState {
+    var text = "" { didSet { if text != oldValue { parse() } } }
+    var kind = "TASK" { didSet { if kind != oldValue { parse() } } }
+    private(set) var proposal: LifiDrafts.QuickProposal?
+    private(set) var recognizing = false
+    var message: String?
+    @ObservationIgnored private var current = UUID()
+    @ObservationIgnored private var work: _Concurrency.Task<Void, Never>?
+
+    var canAdd: Bool {
+        guard !recognizing, let proposal, !proposal.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+        return proposal.isHabit ? proposal.habitDraft.validationError == nil : true
+    }
+
+    var invalidDeadline: Bool {
+        guard let proposal, !proposal.isHabit else { return false }
+        return !LifiDrafts.isValidDue(proposal.dueAt)
+    }
+
+    func cancel() {
+        current = UUID()
+        work?.cancel()
+        work = nil
+        recognizing = false
+    }
+
+    private func parse() {
+        cancel()
+        let input = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !input.isEmpty else { proposal = nil; message = nil; return }
+        let json = QuickAddParser().parseJson(text: input, preferredKind: kind, timezone: TimeZone.current.identifier)
+        proposal = LifiDrafts.QuickProposal.decode(json)
+        message = proposal.flatMap { $0.message.isEmpty ? ($0.needsAI ? String(localized: "这句话比较复杂，可以用 AI 识别或展开补充") : nil) : $0.message }
+    }
+
+    func recognize(using extract: @escaping @MainActor (String, String) async throws -> String) {
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        cancel()
+        let request = current, input = text, type = kind
+        recognizing = true
+        message = nil
+        work = _Concurrency.Task { [weak self] in
+            guard !_Concurrency.Task.isCancelled else { return }
+            do {
+                let json = try await extract(input, type)
+                guard let self, self.current == request, !_Concurrency.Task.isCancelled else { return }
+                if let result = LifiDrafts.QuickProposal.decode(json), !result.title.isEmpty {
+                    self.proposal = result
+                    self.message = result.message.isEmpty ? nil : result.message
+                } else {
+                    self.message = String(localized: "AI 没有识别出内容，请修改后重试或展开补充")
+                }
+            } catch {
+                guard let self, self.current == request, !_Concurrency.Task.isCancelled else { return }
+                self.message = error is CancellationError ? nil : String(localized: "AI 识别失败：\(error.localizedDescription)")
+            }
+            self?.recognizing = false
+            self?.work = nil
+        }
+    }
+}
+
 /// 快速添加（与 iOS / 安卓相同）：输入一句话，实时预览成任务或习惯；
 /// 本机先按规则识别（Core `QuickAddParser`），复杂表达可以点「AI 识别」；随时可以展开完整表单。
 /// 不使用本地识别模型（Kivo）。
@@ -13,11 +78,7 @@ struct QuickAddSheet: View {
     var onAdded: (String) -> Void
     var onClose: () -> Void
 
-    @State private var text = ""
-    @State private var kind = "TASK"
-    @State private var proposal: LifiDrafts.QuickProposal?
-    @State private var recognizing = false
-    @State private var message: String?
+    @State var entry = QuickAddState()
     @FocusState private var focused: Bool
     @Environment(\.palette) private var t
 
@@ -25,25 +86,25 @@ struct QuickAddSheet: View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("一句话，安排得明明白白", text: $text, prompt: Text("例如：明天下午3点交报告 / 每天读书"))
+                    TextField("一句话，安排得明明白白", text: $entry.text, prompt: Text("例如：明天下午3点交报告 / 每天读书"))
                         .labelsHidden()
                         .focused($focused)
                         .onSubmit(add)
-                    Picker("类型", selection: $kind) {
+                    Picker("类型", selection: $entry.kind) {
                         Text("任务").tag("TASK")
                         Text("习惯").tag("HABIT")
                     }
                     .pickerStyle(.segmented)
                 }
                 Section {
-                    if let proposal, !proposal.title.isEmpty {
+                    if let proposal = entry.proposal, !proposal.title.isEmpty {
                         preview(proposal)
                     } else {
                         Text("输入后在这里实时预览").foregroundStyle(.secondary)
                     }
-                    if let message { Text(message).font(.caption).foregroundStyle(.secondary) }
+                    if let message = entry.message { Text(message).font(.caption).foregroundStyle(.secondary) }
                 } header: {
-                    Text(proposal?.source == "AI" ? "AI 识别结果" : "规则识别")
+                    Text(entry.proposal?.source == "AI" ? "AI 识别结果" : "规则识别")
                 } footer: {
                     if LifiSettings.isEnabled {
                         Text("复杂表达可以点「AI 识别」。识别结果只是预览，点「添加」后才保存。")
@@ -53,32 +114,43 @@ struct QuickAddSheet: View {
                 }
             }
             .formStyle(.grouped)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if entry.invalidDeadline {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundStyle(t.error).accessibilityHidden(true)
+                        Text("无法解析截止时间。直接添加将不设截止时间。")
+                            .font(.callout.weight(.medium)).fixedSize(horizontal: false, vertical: true)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 18).padding(.vertical, 10)
+                    .background(.bar)
+                    .accessibilityElement(children: .combine)
+                }
+            }
             .navigationTitle("快速添加")
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("取消", action: onClose) }
+                ToolbarItem(placement: .cancellationAction) { Button("取消") { entry.cancel(); onClose() } }
                 ToolbarItem(placement: .primaryAction) {
                     Button("展开完整表单", systemImage: "rectangle.expand.vertical") { expand() }
                 }
                 if LifiSettings.isEnabled {
                     ToolbarItem(placement: .primaryAction) {
-                        Button(recognizing ? "识别中…" : "AI 识别", systemImage: "sparkles") { recognize() }
-                            .disabled(recognizing || text.trimmingCharacters(in: .whitespaces).isEmpty)
+                        Button(entry.recognizing ? "识别中…" : "AI 识别", systemImage: "sparkles") {
+                            entry.recognize { input, kind in try await lifi.extractQuickAdd(input, kind: kind) }
+                        }
+                        .disabled(entry.recognizing || entry.text.trimmingCharacters(in: .whitespaces).isEmpty)
                     }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("添加", action: add).disabled(!canAdd)
+                    Button("添加", action: add).disabled(!entry.canAdd)
+                        .accessibilityHint(entry.invalidDeadline ? Text("无法解析截止时间。直接添加将不设截止时间。") : Text(""))
                 }
             }
         }
         .frame(width: 460, height: 380)
         .onAppear { focused = true }
-        .onChange(of: text) { parse() }
-        .onChange(of: kind) { parse() }
-    }
-
-    private var canAdd: Bool {
-        guard let proposal, !proposal.title.trimmingCharacters(in: .whitespaces).isEmpty else { return false }
-        return proposal.isHabit ? proposal.habitDraft.validationError == nil : true
+        .onDisappear { entry.cancel() }
     }
 
     @ViewBuilder
@@ -92,36 +164,10 @@ struct QuickAddSheet: View {
         if !proposal.note.isEmpty { LabeledContent("备注", value: proposal.note) }
     }
 
-    private func parse() {
-        let input = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !input.isEmpty else { proposal = nil; message = nil; return }
-        let json = QuickAddParser().parseJson(text: input, preferredKind: kind, timezone: TimeZone.current.identifier)
-        proposal = LifiDrafts.QuickProposal.decode(json)
-        message = proposal.flatMap { $0.message.isEmpty ? ($0.needsAI ? String(localized: "这句话比较复杂，可以用 AI 识别或展开补充") : nil) : $0.message }
-    }
-
-    private func recognize() {
-        let input = text
-        recognizing = true
-        message = nil
-        _Concurrency.Task {
-            do {
-                let json = try await lifi.extractQuickAdd(input, kind: kind)
-                if let result = LifiDrafts.QuickProposal.decode(json), !result.title.isEmpty {
-                    proposal = result
-                    message = result.message.isEmpty ? nil : result.message
-                } else {
-                    message = String(localized: "AI 没有识别出内容，请修改后重试或展开补充")
-                }
-            } catch {
-                message = String(localized: "AI 识别失败：\(error.localizedDescription)")
-            }
-            recognizing = false
-        }
-    }
-
     private func expand() {
-        let current = proposal ?? LifiDrafts.QuickProposal.decode(#"{"kind":"\#(kind)","title":""}"#)
+        entry.cancel()
+        let text = entry.text, kind = entry.kind
+        let current = entry.proposal ?? LifiDrafts.QuickProposal.decode(#"{"kind":"\#(kind)","title":""}"#)
         if (current?.isHabit ?? false) || (current == nil && kind == "HABIT") {
             var draft = current?.habitDraft ?? HabitDraft()
             if draft.name.isEmpty { draft.name = text }
@@ -134,7 +180,7 @@ struct QuickAddSheet: View {
     }
 
     private func add() {
-        guard canAdd, let proposal else { return }
+        guard entry.canAdd, let proposal = entry.proposal else { return }
         do {
             if proposal.isHabit {
                 try habitCommands.save(proposal.habitDraft)
@@ -144,7 +190,7 @@ struct QuickAddSheet: View {
                 onAdded(String(localized: "已添加任务：\(proposal.title)"))
             }
         } catch {
-            message = String(localized: "保存失败：\(error.localizedDescription)")
+            entry.message = String(localized: "保存失败：\(error.localizedDescription)")
         }
     }
 }

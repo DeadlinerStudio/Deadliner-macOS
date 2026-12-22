@@ -77,16 +77,16 @@ final class StatsShareTests: XCTestCase {
     // MARK: 数据
 
     func testRangeTitlesAndSpansFollowTheScope() {
-        XCTAssertEqual(StatsShareData.title(scope: .selectedMonth, start: date(2026, 11, 1), end: date(2026, 11, 30), now: now), "2026年11月")
-        XCTAssertEqual(StatsShareData.title(scope: .thisYear, start: date(2026, 1, 1), end: date(2026, 12, 7), now: now), "2026年")
-        XCTAssertEqual(StatsShareData.title(scope: .last30Days, start: date(2026, 11, 8), end: date(2026, 12, 7), now: now), "近 30 天")
-        XCTAssertEqual(StatsShareData.title(scope: .custom, start: date(2026, 5, 1), end: date(2026, 6, 2), now: now), "5月1日 – 6月2日")
-        XCTAssertEqual(StatsShareData.title(scope: .custom, start: date(2025, 12, 20), end: date(2026, 1, 3), now: now), "2025年12月20日 – 2026年1月3日")
-        XCTAssertEqual(StatsShareData.span(date(2026, 11, 1), date(2026, 11, 30)), "2026年11月1日 – 11月30日")
-        XCTAssertEqual(StatsShareData.span(date(2025, 12, 1), date(2026, 1, 31)), "2025年12月1日 – 2026年1月31日")
-        XCTAssertEqual(month().span, "2026年11月1日 – 11月30日")
-        XCTAssertEqual(allTime().span, "截至 2026年12月7日")
-        XCTAssertEqual(month().generated, "生成于 2026年12月7日")
+        XCTAssertEqual(StatsShareData.title(scope: .selectedMonth, start: date(2026, 11, 1), end: date(2026, 11, 30), now: now), localizedExpectation("2026年11月", "November 2026"))
+        XCTAssertEqual(StatsShareData.title(scope: .thisYear, start: date(2026, 1, 1), end: date(2026, 12, 7), now: now), localizedExpectation("2026年", "2026"))
+        XCTAssertEqual(StatsShareData.title(scope: .last30Days, start: date(2026, 11, 8), end: date(2026, 12, 7), now: now), localizedExpectation("近 30 天", "Last 30 days"))
+        XCTAssertEqual(StatsShareData.title(scope: .custom, start: date(2026, 5, 1), end: date(2026, 6, 2), now: now), localizedExpectation("5月1日 – 6月2日", "May 1 – Jun 2"))
+        XCTAssertEqual(StatsShareData.title(scope: .custom, start: date(2025, 12, 20), end: date(2026, 1, 3), now: now), localizedExpectation("2025年12月20日 – 2026年1月3日", "Dec 20, 2025 – Jan 3, 2026"))
+        XCTAssertEqual(StatsShareData.span(date(2026, 11, 1), date(2026, 11, 30)), localizedExpectation("2026年11月1日 – 11月30日", "Nov 1, 2026 – Nov 30"))
+        XCTAssertEqual(StatsShareData.span(date(2025, 12, 1), date(2026, 1, 31)), localizedExpectation("2025年12月1日 – 2026年1月31日", "Dec 1, 2025 – Jan 31, 2026"))
+        XCTAssertEqual(month().span, localizedExpectation("2026年11月1日 – 11月30日", "Nov 1, 2026 – Nov 30"))
+        XCTAssertEqual(allTime().span, localizedExpectation("截至 2026年12月7日", "As of Dec 7, 2026"))
+        XCTAssertEqual(month().generated, localizedExpectation("生成于 2026年12月7日", "Generated Dec 7, 2026"))
     }
 
     func testDerivedNumbersOnlyCountDaysUpToToday() {
@@ -99,7 +99,7 @@ final class StatsShareTests: XCTestCase {
         XCTAssertEqual(data.dailyAverage, 57.0 / 30, accuracy: 1e-9)
         XCTAssertEqual(data.completionRateDelta, "+9%")
         XCTAssertEqual(data.overdueDelta, "-2")
-        XCTAssertEqual(data.comparisonLabel, "较前一时段")
+        XCTAssertEqual(data.comparisonLabel, localizedExpectation("较前一时段", "vs. the previous period"))
         XCTAssertEqual(data.pending, 6)           // 未完成里不算逾期的
 
         // 本年：12 月 8 日之后是未来，不计入。
@@ -121,7 +121,7 @@ final class StatsShareTests: XCTestCase {
         XCTAssertEqual(year().activityShape, .monthRows)
         XCTAssertEqual(allTime().activityShape, .monthBars)
         XCTAssertEqual(long().activityShape, .yearRows)
-        XCTAssertEqual(long().span, "共 1,005 天")
+        XCTAssertEqual(long().span, localizedExpectation("共 1,005 天", "1,005 days"))
         XCTAssertFalse(StatsShareActivity.weekly(month()))
         XCTAssertTrue(StatsShareActivity.weekly(year()))
         XCTAssertEqual(StatsShareData.level(0, peak: 8), 0)
@@ -140,7 +140,7 @@ final class StatsShareTests: XCTestCase {
         let shown = focus(many).shownCategories
         XCTAssertEqual(shown.count, OverviewStore.FocusRange.categoryLimit)
         XCTAssertEqual(shown.prefix(11).map(\.title), many.prefix(11).map(\.0))
-        XCTAssertEqual(shown.last?.title, "其他")
+        XCTAssertEqual(shown.last?.title, localizedExpectation("其他", "Other"))
         XCTAssertEqual(shown.last?.isOther, true)
         XCTAssertEqual(shown.last?.seconds, many.dropFirst(11).reduce(0) { $0 + $1.1 * 60 })
         XCTAssertEqual(shown.reduce(0) { $0 + $1.seconds }, many.reduce(0) { $0 + $1.1 * 60 })
@@ -167,8 +167,8 @@ final class StatsShareTests: XCTestCase {
         let metrics = StatsShareCard.metrics(month(), layout: .summary, options: rate)
         XCTAssertEqual(metrics.map(\.delta), ["+9%", "-2", nil])
         XCTAssertEqual(metrics.map(\.deltaGood), [true, true, true])
-        XCTAssertEqual(metrics[2].value, "6 项")
-        XCTAssertEqual(metrics[2].note, "11月16日")
+        XCTAssertEqual(metrics[2].value, localizedExpectation("6 项", "6 items"))
+        XCTAssertEqual(metrics[2].note, localizedExpectation("11月16日", "Nov 16"))
         var off = rate
         off.comparison = false
         XCTAssertEqual(StatsShareCard.metrics(month(), layout: .summary, options: off).map(\.delta), [nil, nil, nil])

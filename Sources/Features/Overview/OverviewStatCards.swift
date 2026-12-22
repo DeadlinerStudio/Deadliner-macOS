@@ -183,7 +183,7 @@ struct OverviewMetricsCard: View {
     /// Core 的完成率是百分数（0～100）。
     static func percent(_ rate: Double) -> String { "\(Int(rate.rounded()))%" }
 
-    static func pointDelta(_ diff: Double) -> String? {
+    nonisolated static func pointDelta(_ diff: Double) -> String? {
         let points = Int(diff.rounded())
         return points == 0 ? nil : (points > 0 ? "+\(points)%" : "\(points)%")
     }

@@ -1,9 +1,20 @@
 import SwiftUI
 
+@MainActor
+protocol CalendarImportSource {
+    var hasReadAccess: Bool { get }
+    func requestAccess() async throws
+    func calendars() -> [CalendarBridge.Calendar_]
+    func upcomingEvents(days: Int, excluding: Set<String>, now: Date) -> [CalendarBridge.Event]
+}
+
+extension CalendarBridge: CalendarImportSource {}
+
 /// 从系统日历导入任务（与安卓相同）：列出接下来一段时间的事件，勾选后建成任务。
 /// 可以在「日历」菜单中排除不重要的日历（例如节假日、生日），只保存在这台 Mac 上。
 struct CalendarImportSheet: View {
     let commands: TaskCommands
+    var source: any CalendarImportSource = CalendarBridge.shared
     var onClose: () -> Void
     var onImported: (Int) -> Void
 
@@ -13,6 +24,7 @@ struct CalendarImportSheet: View {
     @State private var events: [CalendarBridge.Event] = []
     @State private var selected: Set<String> = []
     @State private var loading = true
+    @State private var selectionChanged = false
     @State private var errorMessage: String?
 
     var body: some View {
@@ -29,7 +41,7 @@ struct CalendarImportSheet: View {
                     list
                 }
             }
-            .navigationTitle("从日历导入")
+            .navigationTitle("日历导入")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("取消", action: onClose) }
                 ToolbarItem(placement: .primaryAction) {
@@ -66,7 +78,10 @@ struct CalendarImportSheet: View {
         }
         .frame(width: 520, height: 600)
         .task { await load() }
-        .onChange(of: days) { reload() }
+        .onChange(of: days) { if !loading { reload() } }
+        .alert("日程或可用日历已更改，请重新选择。", isPresented: $selectionChanged) {
+            Button("好", role: .cancel) {}
+        }
     }
 
     private var list: some View {
@@ -78,7 +93,7 @@ struct CalendarImportSheet: View {
                         set: { if $0 { selected.insert(event.id) } else { selected.remove(event.id) } }
                     )) {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(event.title.isEmpty ? String(localized: "（无标题）") : event.title)
+                            Text(event.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? String(localized: "（无标题）") : event.title)
                             Text("\(Self.time(event)) · \(event.calendarTitle)")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
@@ -94,35 +109,85 @@ struct CalendarImportSheet: View {
     }
 
     static func time(_ event: CalendarBridge.Event) -> String {
-        if event.isAllDay { return event.start.formatted(.dateTime.month().day().weekday(.abbreviated)) + String(localized: " 全天") }
-        return event.start.formatted(.dateTime.month().day().weekday(.abbreviated).hour().minute())
-            + " – " + event.end.formatted(.dateTime.hour().minute())
+        let calendar = Calendar.current
+        let date = Date.FormatStyle.dateTime.month().day().weekday(.abbreviated)
+        let dateTime = date.hour().minute()
+        if event.isAllDay {
+            let lastDay = max(event.start, event.end.addingTimeInterval(-1))
+            var text = event.start.formatted(date)
+            if !calendar.isDate(event.start, inSameDayAs: lastDay) { text += " – " + lastDay.formatted(date) }
+            return text + String(localized: " 全天")
+        }
+        let sameDay = calendar.isDate(event.start, inSameDayAs: event.end)
+        return event.start.formatted(dateTime) + " – " + event.end.formatted(sameDay ? .dateTime.hour().minute() : dateTime)
     }
 
     private func load() async {
         do {
-            try await CalendarBridge.shared.requestAccess()
-            calendars = CalendarBridge.shared.calendars()
+            try await source.requestAccess()
+            guard !_Concurrency.Task.isCancelled else { return }
             reload()
         } catch {
+            guard !_Concurrency.Task.isCancelled else { return }
             errorMessage = error.localizedDescription
         }
         loading = false
     }
 
     private func reload() {
-        events = CalendarBridge.shared.upcomingEvents(days: days, excluding: excluded)
-        selected = selected.intersection(events.map(\.id))
+        guard source.hasReadAccess else {
+            calendars = []
+            events = []
+            selected = []
+            errorMessage = CalendarBridge.BridgeError.denied.localizedDescription
+            return
+        }
+        errorMessage = nil
+        calendars = source.calendars()
+        excluded = CalendarBridge.excluded()
+        let current = source.upcomingEvents(days: days, excluding: excluded, now: Date())
+        // Keep only unchanged occurrences selected, including their notes and calendar.
+        let previous = Set(events.filter { selected.contains($0.id) })
+        selected = Set(current.filter { previous.contains($0) }.map(\.id))
+        events = current
+    }
+
+    /// Check the entire selection before the first write. A refreshed occurrence can retain
+    /// its EventKit identifier after a change of title, notes or end time.
+    static func confirmedEvents(_ events: [CalendarBridge.Event], selected: Set<String>, days: Int,
+                                source: any CalendarImportSource, excluded: Set<String>) throws -> [CalendarBridge.Event]? {
+        guard source.hasReadAccess else { throw CalendarBridge.BridgeError.denied }
+        let original = events.filter { selected.contains($0.id) }
+        guard !selected.isEmpty, original.count == selected.count, Set(original.map(\.id)) == selected else { return nil }
+        let available = source.upcomingEvents(days: days, excluding: excluded, now: Date())
+            .filter { selected.contains($0.id) && !excluded.contains($0.calendarId) }
+        guard source.hasReadAccess else { throw CalendarBridge.BridgeError.denied }
+        let visible = CalendarBridge.visibleAfterQuery(available, hasReadAccess: true, excluded: CalendarBridge.excluded())
+        guard visible.count == original.count, Set(visible) == Set(original) else { return nil }
+        return original
     }
 
     private func importSelected() {
         var count = 0
         do {
-            for event in events where selected.contains(event.id) {
+            guard let confirmed = try Self.confirmedEvents(events, selected: selected, days: days,
+                                                           source: source, excluded: CalendarBridge.excluded()) else {
+                selected = []
+                reload()
+                selectionChanged = true
+                return
+            }
+            selected = []
+            for event in confirmed {
                 try commands.save(CalendarBridge.draft(from: event))
                 count += 1
             }
             onImported(count)
+        } catch CalendarBridge.BridgeError.denied {
+            calendars = []
+            events = []
+            selected = []
+            errorMessage = CalendarBridge.BridgeError.denied.localizedDescription
         } catch {
             errorMessage = String(localized: "已导入 \(count) 个，之后出错：\(error.localizedDescription)")
         }

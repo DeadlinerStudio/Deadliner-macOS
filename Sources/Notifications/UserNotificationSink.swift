@@ -42,7 +42,7 @@ final class UserNotificationSink: NotificationSink, @unchecked Sendable {
     private var latest: [PlannedNotification]?
     private var flushScheduled = false
     private var inFlight = false
-    private var onIdle: [() -> Void] = []
+    private var onIdle: [@Sendable () -> Void] = []
 
     init(center: PendingNotificationCenter = SystemNotificationCenter.shared, coalesceDelay: TimeInterval = 0.5) {
         self.center = center
@@ -58,7 +58,7 @@ final class UserNotificationSink: NotificationSink, @unchecked Sendable {
     }
 
     /// 等所有已提交的计划都写入系统后回调（测试使用）。
-    func whenIdle(_ completion: @escaping () -> Void) {
+    func whenIdle(_ completion: @escaping @Sendable () -> Void) {
         queue.async {
             if !self.inFlight && !self.flushScheduled && self.latest == nil { completion() } else { self.onIdle.append(completion) }
         }
@@ -116,7 +116,8 @@ final class UserNotificationSink: NotificationSink, @unchecked Sendable {
                 content.body = item.body
                 content.sound = .default
                 content.userInfo = ["ownerUid": item.ownerUid, "kind": item.kind]
-                content.categoryIdentifier = TaskNotificationActions.category(forKind: item.kind)
+                // 合并提醒没有单一任务，不能提供点击后无效的完成、删除或稍后按钮。
+                content.categoryIdentifier = item.ownerUid.isEmpty ? "" : TaskNotificationActions.category(forKind: item.kind)
                 let components = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute, .second], from: item.fireAt)
                 return UNNotificationRequest(identifier: item.id, content: content,
                                              trigger: UNCalendarNotificationTrigger(dateMatching: components, repeats: false))

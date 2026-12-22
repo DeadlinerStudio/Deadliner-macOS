@@ -1,0 +1,487 @@
+import XCTest
+import Shared
+@testable import DeadlinerTestHost
+
+@MainActor
+private final class FakeLifi: LifiClient {
+    var listener: IosLifiEventListener?
+    var sent: [String] = []
+    var submitted: [String] = []
+    var closed = false
+    var blocked: CheckedContinuation<Void, Error>?
+    var delay = false
+    func start(listener: IosLifiEventListener) { self.listener = listener }
+    func processInput(text: String) async throws {
+        sent.append(text)
+        if delay { try await withCheckedThrowingContinuation { blocked = $0 } }
+    }
+    func submitToolResult(toolCallId: String, tool: String, payload: String) async throws { submitted.append(payload) }
+    func extract(_ text: String, kind: String) async throws -> String { "" }
+    func cancelRun() async throws {}
+    func close() { closed = true }
+    func event(_ event: CoreEvent) async {
+        listener?.onEvent(event: event)
+        await _Concurrency.Task.yield()
+        await _Concurrency.Task.yield()
+    }
+    func ask(_ id: String, _ call: ToolCall) async {
+        await event(CoreEvent.OnToolRequest(id: id, tool: call, executionMode: nil))
+    }
+    func finish(tasks: [AiTaskProposal] = [], habits: [AiHabitProposal] = []) async {
+        let result = MixedResult(primaryIntent: nil, routedAgents: [], tasks: tasks, habits: habits,
+                                 retrievedTasks: [], retrievedHabits: [], newMemories: [], chatResponse: "done",
+                                 sessionSummary: nil, userProfile: nil, toolCalls: [])
+        await event(CoreEvent.OnFinish(result: result))
+    }
+}
+
+@MainActor
+final class LifiConversationTests: XCTestCase {
+    private var directory: URL!
+    private var container: MacCoreContainer!
+    private var store: LifiAssistantStore!
+    private var tasks: TaskCommands!
+    private var clients: [FakeLifi] = []
+    private var db: DeadlinerDatabase { container.database }
+    private var original: [String: Any] = [:]
+    private var savedKeys: [String] { [LifiSettings.autoApproveReadKey, LifiSettings.silentAddKey] }
+    private var taskCards: [LifiAssistantStore.Proposal] {
+        store.messages.flatMap { message -> [LifiAssistantStore.Proposal] in
+            if case .tasks(let rows) = message.kind { return rows }
+            return []
+        }
+    }
+    private var habitCards: [LifiAssistantStore.HabitProposal] {
+        store.messages.flatMap { message -> [LifiAssistantStore.HabitProposal] in
+            if case .habits(let rows) = message.kind { return rows }
+            return []
+        }
+    }
+
+    override func setUp() async throws {
+        directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        container = MacCoreContainer(databaseURL: directory.appendingPathComponent("qa.db"), deviceId: "ai-synthetic")
+        tasks = TaskCommands(database: db, writes: container.writes) {}
+        for key in savedKeys {
+            original[key] = UserDefaults.standard.object(forKey: key)
+            UserDefaults.standard.set(false, forKey: key)
+        }
+        store = LifiAssistantStore(database: db, taskCommands: tasks, habitCommands: HabitCommands(database: db, writes: container.writes) {},
+                                   provider: { [unowned self] _ in
+            LifiProvider(identity: "fixture") { [unowned self] in
+                let client = FakeLifi()
+                clients.append(client)
+                return client
+            }
+        }) {}
+    }
+
+    override func tearDown() async throws {
+        for key in savedKeys { UserDefaults.standard.set(original[key], forKey: key) }
+        clients.forEach { $0.blocked?.resume(throwing: CancellationError()); $0.blocked = nil }
+        store?.close()
+        container?.close()
+        try FileManager.default.removeItem(at: directory)
+    }
+
+    private func approvalToken() throws -> String {
+        try XCTUnwrap(store.messages.compactMap { message -> String? in
+            if case .approval(let id, _, _, nil) = message.kind { return id }
+            return nil
+        }.last)
+    }
+
+    private func start() async throws -> FakeLifi {
+        store.send("QA")
+        await _Concurrency.Task.yield()
+        return try XCTUnwrap(clients.last)
+    }
+
+    private func update(_ uid: String) -> ToolCall.UpdateDeadline {
+        ToolCall.UpdateDeadline(taskId: uid, newDueTime: "2027-01-03 15:00", agent: nil, reason: "move", executionMode: nil)
+    }
+
+    private func create(note: String = "QA") -> ToolCall.CreateTask {
+        ToolCall.CreateTask(name: "plan", dueTime: "2027-01-03 15:00", note: note, agent: nil, reason: nil, executionMode: nil)
+    }
+
+    func testStopExpiresUnansweredApprovalAndRejectsLateWrite() async throws {
+        let uid = try tasks.save(TaskDraft(title: "target"))
+        let client = try await start()
+        await client.ask("late", update(uid))
+        let token = try approvalToken()
+        store.cancel()
+        XCTAssertFalse(store.isRunning)
+        store.resolve(token, .once)
+        XCTAssertNil(tasks.item(uid)?.dueAt)
+        XCTAssertTrue(store.messages.contains { if case .approval(token, _, _, .some) = $0.kind { return true }; return false })
+        let before = store.messages
+        await client.event(CoreEvent.OnTextStream(chunk: "obsolete"))
+        await client.finish()
+        XCTAssertEqual(store.messages, before)
+    }
+
+    func testFinishOrErrorClearsPendingApproval() async throws {
+        let uid = try tasks.save(TaskDraft(title: "target"))
+        for error in [true, false] {
+            let client = try await start()
+            await client.ask("action", update(uid))
+            let token = try approvalToken()
+            if error { await client.event(CoreEvent.OnError(message: "APPROVAL_EXPIRED")) }
+            else { await client.finish() }
+            store.resolve(token, .once)
+            XCTAssertNil(tasks.item(uid)?.dueAt)
+            XCTAssertFalse(store.isRunning)
+        }
+    }
+
+    func testBusySendKeepsDraftAndResetRejectsDelayedFailure() async throws {
+        store.send("first")
+        let old = try XCTUnwrap(clients.first)
+        old.delay = true
+        for _ in 0..<20 where old.blocked == nil { await _Concurrency.Task.yield() }
+        XCTAssertNotNil(old.blocked)
+        XCTAssertFalse(store.send("must remain unsent"))
+        XCTAssertEqual(old.sent, ["first"])
+        store.reset()
+        let current = try await start()
+        old.blocked?.resume(throwing: URLError(.timedOut))
+        old.blocked = nil
+        for _ in 0..<4 { await _Concurrency.Task.yield() }
+        XCTAssertTrue(store.isRunning)
+        XCTAssertEqual(current.sent, ["QA"])
+        XCTAssertEqual(store.messages.count, 1)
+    }
+
+    func testReusedToolIDCannotBeApprovedByAnOlderCard() async throws {
+        let uid = try tasks.save(TaskDraft(title: "target"))
+        let old = try await start()
+        await old.ask("tool", update(uid))
+        let first = try approvalToken()
+        store.cancel()
+        let current = try await start()
+        await current.ask("tool", update(uid))
+        let second = try approvalToken()
+        XCTAssertNotEqual(first, second)
+        store.resolve(first, .once)
+        XCTAssertNil(tasks.item(uid)?.dueAt)
+        store.resolve(second, .once)
+        XCTAssertEqual(tasks.item(uid)?.dueAt, LifiDrafts.parseDue("2027-01-03 15:00"))
+    }
+
+    func testReadPermissionCannotAuthorizeAWritingTool() async throws {
+        let uid = try tasks.save(TaskDraft(title: "target"))
+        let client = try await start()
+        await client.ask("write", update(uid))
+        let token = try approvalToken()
+        store.resolve(token, .always)
+        XCTAssertFalse(UserDefaults.standard.bool(forKey: LifiSettings.autoApproveReadKey))
+        XCTAssertNil(tasks.item(uid)?.dueAt)
+        store.resolve(token, .once)
+        XCTAssertEqual(tasks.item(uid)?.dueAt, LifiDrafts.parseDue("2027-01-03 15:00"))
+    }
+
+    func testApprovalNamesItsTaskAndRejectsChangedDeadline() async throws {
+        let uid = try tasks.save(TaskDraft(title: "Which task"))
+        let client = try await start()
+        await client.ask("modify", update(uid))
+        let token = try approvalToken()
+        XCTAssertTrue(store.messages.contains { if case .approval(token, _, let detail, nil) = $0.kind { return detail.contains("Which task") }; return false })
+        var edited = try XCTUnwrap(tasks.draft(for: uid))
+        edited.dueAt = LifiDrafts.parseDue("2027-02-20 17:15")
+        try tasks.save(edited)
+        store.resolve(token, .once)
+        XCTAssertEqual(tasks.item(uid)?.dueAt, edited.dueAt)
+    }
+
+    func testResetRotatesSessionPreservesProfileAndBlocksOldEvents() async throws {
+        let old = db.memory.activeLifiSessionId()
+        db.memory.updateUserProfile(profile: "synthetic")
+        let client = try await start()
+        store.reset()
+        XCTAssertTrue(client.closed)
+        XCTAssertNotEqual(old, db.memory.activeLifiSessionId())
+        XCTAssertEqual(db.memory.getUserProfile(), "synthetic")
+        await client.event(CoreEvent.OnTextStream(chunk: "late"))
+        XCTAssertTrue(store.messages.isEmpty)
+    }
+
+    func testCreationAppearsBeforeFinishDeduplicatesAndRequiresConfirmation() async throws {
+        let client = try await start()
+        await client.ask("create", create())
+        XCTAssertEqual(taskCards.count, 1)
+        XCTAssertTrue(db.tasks.list().isEmpty)
+        await client.finish(tasks: [AiTaskProposal(title: "plan", dueAt: "2027-01-03T15:00:00", note: nil)])
+        XCTAssertEqual(taskCards.count, 1)
+        XCTAssertEqual(taskCards.first?.draft.note, "QA")
+        let message = try XCTUnwrap(store.messages.first { if case .tasks = $0.kind { return true }; return false })
+        store.addAllTasks(message: message.id)
+        store.addAllTasks(message: message.id)
+        XCTAssertEqual(db.tasks.list().filter { !$0.isDeleted }.count, 1)
+        store.toggleTask(message: message.id, proposal: try XCTUnwrap(taskCards.first?.id))
+        XCTAssertTrue(db.tasks.list().filter { !$0.isDeleted }.isEmpty)
+    }
+
+    func testSilentCreationSavesOnceEvenWithFinalEchoAndDuplicateEvents() async throws {
+        UserDefaults.standard.set(true, forKey: LifiSettings.silentAddKey)
+        let client = try await start()
+        await client.ask("create", create())
+        await client.ask("create", create())
+        XCTAssertEqual(db.tasks.list().filter { !$0.isDeleted }.count, 1)
+        await client.finish(tasks: [AiTaskProposal(title: "plan", dueAt: "2027-01-03T15:00", note: nil)])
+        await client.finish(tasks: [AiTaskProposal(title: "late", dueAt: nil, note: nil)])
+        XCTAssertEqual(db.tasks.list().filter { !$0.isDeleted }.map(\.title), ["plan"])
+    }
+
+    func testNeverModeCannotReadEvenWhenAutomaticReadingIsEnabled() async throws {
+        UserDefaults.standard.set(true, forKey: LifiSettings.autoApproveReadKey)
+        let client = try await start()
+        let call = ToolCall.ReadHabits(keywords: [], agent: nil, reason: nil, executionMode: .auto_)
+        await client.event(CoreEvent.OnToolRequest(id: "blocked", tool: call, executionMode: .never))
+        XCTAssertFalse(store.isRunning)
+        XCTAssertTrue(client.closed)
+        XCTAssertTrue(client.submitted.isEmpty)
+        XCTAssertFalse(store.messages.contains { if case .approval = $0.kind { return true }; return false })
+    }
+
+    func testExplicitReadPromptOverridesAutomaticReadPermission() async throws {
+        UserDefaults.standard.set(true, forKey: LifiSettings.autoApproveReadKey)
+        let client = try await start()
+        let call = ToolCall.ReadHabits(keywords: [], agent: nil, reason: nil, executionMode: .askuser)
+        await client.event(CoreEvent.OnToolRequest(id: "read", tool: call, executionMode: .auto_))
+        XCTAssertTrue(client.submitted.isEmpty)
+        let approval = try approvalToken()
+        XCTAssertFalse(store.isReadApproval(approval))
+        store.resolve(approval, .session)
+        store.resolve(approval, .always)
+        await _Concurrency.Task.yield()
+        XCTAssertTrue(client.submitted.isEmpty)
+        store.resolve(approval, .once)
+        await _Concurrency.Task.yield()
+        XCTAssertEqual(client.submitted.count, 1)
+    }
+
+    func testProhibitionRevokesPendingWriteEvenOnReplayOfTheSameID() async throws {
+        let id = try tasks.save(TaskDraft(title: "pending"))
+        let client = try await start()
+        await client.ask("deadline", update(id))
+        let approval = try approvalToken()
+        await client.event(CoreEvent.OnToolRequest(id: "deadline", tool: update(id), executionMode: .never))
+        store.resolve(approval, .once)
+        XCTAssertNil(tasks.item(id)?.dueAt)
+        XCTAssertTrue(client.closed)
+        XCTAssertFalse(store.isRunning)
+    }
+
+    func testNeverOnToolPreventsSilentCreationAndItsLateSummary() async throws {
+        UserDefaults.standard.set(true, forKey: LifiSettings.silentAddKey)
+        let client = try await start()
+        let call = ToolCall.CreateTask(name: "plan", dueTime: "2027-01-03 15:00", note: "QA",
+                                       agent: nil, reason: nil, executionMode: .never)
+        await client.event(CoreEvent.OnToolRequest(id: "blocked", tool: call, executionMode: .auto_))
+        await client.finish(tasks: [echo("QA"), echo(nil)])
+        XCTAssertTrue(client.submitted.isEmpty)
+        XCTAssertTrue(client.closed)
+        XCTAssertTrue(taskCards.isEmpty)
+        XCTAssertTrue(db.tasks.list().isEmpty)
+    }
+
+    private func echo(_ note: String?) -> AiTaskProposal {
+        AiTaskProposal(title: "plan", dueAt: "2027-01-03T15:00:00", note: note)
+    }
+
+    func testDifferentNotesFromTwoToolsSurviveSummaryAndCanBeUndoneSeparately() async throws {
+        UserDefaults.standard.set(true, forKey: LifiSettings.silentAddKey)
+        let client = try await start()
+        await client.ask("one", create(note: "first"))
+        await client.ask("one", create(note: "ignore replay"))
+        await client.ask("two", create(note: "second"))
+        await client.ask("three", create(note: "second"))
+        XCTAssertEqual(taskCards.map(\.draft.note), ["first", "second"])
+        await client.finish(tasks: [echo("first"), echo("second"), echo(nil), echo("  ")])
+        XCTAssertEqual(taskCards.map(\.draft.note), ["first", "second"])
+        XCTAssertEqual(Set(taskCards.compactMap(\.addedId)).count, 2)
+        XCTAssertEqual(db.tasks.list().filter { !$0.isDeleted }.map(\.note).sorted(), ["first", "second"])
+        let first = try XCTUnwrap(store.messages.first { if case .tasks = $0.kind { return true }; return false })
+        store.toggleTask(message: first.id, proposal: try XCTUnwrap(taskCards.first?.id))
+        XCTAssertEqual(db.tasks.list().filter { !$0.isDeleted }.map(\.note), ["second"])
+    }
+
+    func testFinalOnlyDifferentNotesRemainDistinctWithExactDuplicatesRemoved() async throws {
+        let client = try await start()
+        await client.finish(tasks: [echo("first"), echo("second"), echo("first")])
+        XCTAssertEqual(taskCards.map(\.draft.note), ["first", "second"])
+        XCTAssertTrue(db.tasks.list().isEmpty)
+        let message = try XCTUnwrap(store.messages.first { if case .tasks = $0.kind { return true }; return false })
+        store.addAllTasks(message: message.id)
+        XCTAssertEqual(db.tasks.list().map(\.note).sorted(), ["first", "second"])
+    }
+
+    func testChangedSummaryNoteNeedsReviewWithoutBlockingUnrelatedTasks() async throws {
+        UserDefaults.standard.set(true, forKey: LifiSettings.silentAddKey)
+        let client = try await start()
+        await client.ask("one", create(note: "original"))
+        await client.finish(tasks: [echo("revised"), echo(nil), AiTaskProposal(title: "other", dueAt: nil, note: nil)])
+        XCTAssertEqual(taskCards.map(\.draft.note), ["original", "revised", ""])
+        let revised = try XCTUnwrap(taskCards.first { $0.draft.note == "revised" })
+        XCTAssertNil(revised.addedId)
+        XCTAssertEqual(db.tasks.list().map(\.title).sorted(), ["other", "plan"])
+        XCTAssertEqual(db.tasks.list().first { $0.title == "plan" }?.note, "original")
+    }
+
+    func testCreatedHabitRetainsDatesUnitIncrementAndReminder() async throws {
+        let client = try await start()
+        let schedule = HabitSchedule(kind: .weeklyDays, startOn: "2027-03-14", endOn: "2027-04-15", weekdaysMask: 21, algorithmKey: nil)
+        let goal = HabitGoal(window: .week, targetCount: 6)
+        let tracking = HabitTracking(mode: .quantity, unit: "km", defaultIncrement: 2)
+        let reminder = HabitReminder(localTime: "07:15", isEnabled: true)
+        let call = ToolCall.CreateHabit(name: "Run", schedule: schedule, goal: goal, tracking: tracking, reminder: reminder,
+                                        compatibilityWarning: nil, agent: nil, reason: nil, executionMode: nil)
+        await client.ask("habit", call)
+        XCTAssertEqual(habitCards.count, 1)
+        await client.finish(habits: [AiHabitProposal(name: "Run", schedule: schedule, goal: goal, tracking: tracking, reminder: reminder)])
+        XCTAssertEqual(habitCards.count, 1)
+        let draft = try XCTUnwrap(habitCards.first?.draft)
+        XCTAssertEqual(HabitDates.string(draft.startOn), "2027-03-14")
+        XCTAssertEqual(draft.endOn.map(HabitDates.string), "2027-04-15")
+        XCTAssertEqual(draft.trackingMode, .quantity)
+        XCTAssertEqual(draft.unit, "km")
+        XCTAssertEqual(draft.defaultIncrement, 2)
+        XCTAssertEqual(draft.weekdaysMask, 21)
+        XCTAssertEqual(HabitCommands.localTime(draft.reminderTime), "07:15")
+    }
+
+    func testDeadlineWriteApprovalDoesNotDisclosePrivateNotes() async throws {
+        let uid = try tasks.save(TaskDraft(title: "move me", note: "QA-private-note-1219"))
+        let client = try await start()
+        await client.ask("write", update(uid))
+        store.resolve(try approvalToken(), .once)
+        for _ in 0..<100 where client.submitted.isEmpty { await _Concurrency.Task.yield() }
+        let payload = try XCTUnwrap(client.submitted.first)
+        XCTAssertFalse(payload.contains("QA-private-note-1219"))
+        XCTAssertTrue(payload.contains(uid))
+        XCTAssertEqual(tasks.item(uid)?.note, "QA-private-note-1219")
+        XCTAssertEqual(tasks.item(uid)?.dueAt, LifiDrafts.parseDue("2027-01-03 15:00"))
+    }
+
+    func testUndoDoesNotRemoveSubsequentlyEditedTask() async throws {
+        let client = try await start()
+        await client.ask("create", create())
+        let message = try XCTUnwrap(store.messages.first { if case .tasks = $0.kind { return true }; return false })
+        let card = try XCTUnwrap(taskCards.first?.id)
+        store.toggleTask(message: message.id, proposal: card)
+        let uid = try XCTUnwrap(taskCards.first?.addedId)
+        var draft = try XCTUnwrap(tasks.draft(for: uid))
+        draft.note = "user changes"
+        try tasks.save(draft)
+        store.toggleTask(message: message.id, proposal: card)
+        XCTAssertEqual(tasks.item(uid)?.note, "user changes")
+        XCTAssertEqual(taskCards.first?.addedId, uid)
+    }
+
+    func testSilentUndoDoesNotRemoveCheckedInHabit() async throws {
+        UserDefaults.standard.set(true, forKey: LifiSettings.silentAddKey)
+        let client = try await start()
+        let today = HabitDates.string(Date())
+        let schedule = HabitSchedule(kind: .weeklyDays, startOn: today, endOn: nil, weekdaysMask: 127, algorithmKey: nil)
+        let goal = HabitGoal(window: .scheduledDay, targetCount: 1)
+        let tracking = HabitTracking(mode: .checkOff, unit: nil, defaultIncrement: 1)
+        await client.finish(habits: [AiHabitProposal(name: "Read", schedule: schedule, goal: goal, tracking: tracking, reminder: nil)])
+        let message = try XCTUnwrap(store.messages.first { if case .habits = $0.kind { return true }; return false })
+        let card = try XCTUnwrap(habitCards.first)
+        let uid = try XCTUnwrap(card.addedId)
+        _ = db.habits.applyPrimaryRecordAction(habitUid: uid, occurredOn: today, occurredAt: CoreClock.now())
+        XCTAssertFalse(db.habits.records(habitUid: uid).isEmpty)
+        store.toggleHabit(message: message.id, proposal: card.id)
+        XCTAssertEqual(db.habits.find(uid: uid)?.isDeleted, false)
+        XCTAssertEqual(habitCards.first?.addedId, uid)
+        XCTAssertFalse(db.habits.records(habitUid: uid).isEmpty)
+    }
+
+    func testSameNameHabitsRemainDistinctByScheduleAndIgnoreExactEchoes() async throws {
+        let client = try await start()
+        let goal = HabitGoal(window: .scheduledDay, targetCount: 1)
+        let tracking = HabitTracking(mode: .checkOff, unit: nil, defaultIncrement: 1)
+        var proposals: [AiHabitProposal] = []
+        for mask: Int32 in [1, 2] {
+            let schedule = HabitSchedule(kind: .weeklyDays, startOn: "2027-01-03", endOn: nil,
+                                         weekdaysMask: KotlinInt(int: mask), algorithmKey: nil)
+            await client.ask("habit-\(mask)", ToolCall.CreateHabit(name: "Read", schedule: schedule,
+                goal: goal, tracking: tracking, reminder: nil, compatibilityWarning: nil, agent: nil, reason: nil, executionMode: nil))
+            proposals.append(AiHabitProposal(name: "Read", schedule: schedule, goal: goal, tracking: tracking, reminder: nil))
+        }
+        await client.finish(habits: proposals)
+        XCTAssertEqual(habitCards.map { $0.draft.weekdaysMask }, [1,2])
+    }
+
+    func testExplicitEmptyReadWindowDoesNotSendOtherDates() throws {
+        let now = Date()
+        let secret = "unrelated-private-note"
+        _ = try tasks.save(TaskDraft(title: "unrelated", note: secret, dueAt: now.addingTimeInterval(31 * 86400)))
+        let request = ToolCall.ReadTasks(timeRangeDays: 1, status: "OPEN", keywords: [], limit: 20,
+                                         sort: nil, agent: nil, reason: nil, executionMode: nil)
+        let tool = LifiToolExecutor(database: db) {}
+        let json = tool.execute(request, now: now).json
+        XCTAssertFalse(json.contains(secret))
+        let object = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
+        XCTAssertEqual((object["tasks"] as? [Any])?.count, 0)
+        _ = try tasks.save(TaskDraft(title: "in range", note: "approved", dueAt: now.addingTimeInterval(3600)))
+        let second = tool.execute(request, now: now).json
+        XCTAssertTrue(second.contains("approved"))
+        XCTAssertFalse(second.contains(secret))
+    }
+
+    func testReadLimitsStatusAndUnrestrictedDateAreExplicit() throws {
+        for index in 0..<51 {
+            _ = try tasks.save(TaskDraft(title: "visible-\(index)", dueAt: Date().addingTimeInterval(400 * 86400)))
+        }
+        let done = try tasks.save(TaskDraft(title: "private completed"))
+        try tasks.toggleComplete(done)
+        func result(days: KotlinInt?, status: String?, limit: Int32) throws -> [String: Any] {
+            let request = ToolCall.ReadTasks(timeRangeDays: days, status: status, keywords: [], limit: limit,
+                                             sort: nil, agent: nil, reason: nil, executionMode: nil)
+            let json = LifiToolExecutor(database: db) {}.execute(request).json
+            return try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
+        }
+        let all = try result(days: 0, status: "UNKNOWN", limit: .max)["tasks"] as? [[String: Any]]
+        XCTAssertEqual(all?.count, 50)
+        XCTAssertFalse(all?.contains { $0["id"] as? String == done } ?? true)
+        XCTAssertEqual(try result(days: -1, status: "OPEN", limit: 1)["ok"] as? Bool, false)
+        XCTAssertEqual((try result(days: nil, status: "OPEN", limit: 1)["tasks"] as? [Any])?.count, 1)
+        XCTAssertEqual((try result(days: 0, status: "DONE", limit: 1)["tasks"] as? [[String: Any]])?.first?["id"] as? String, done)
+    }
+
+    func testSwitchResetsChatOnlyOnceWhileKeepingHistoryAndProfile() async throws {
+        let suite = "qa-switch-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set("https://old.example.test/v1", forKey: LifiSettings.urlKey)
+        defaults.set("original", forKey: LifiSettings.modelKey)
+        let old = db.memory.activeLifiSessionId()
+        db.memory.saveSession(sessionId: old, payload: "synthetic history")
+        db.memory.updateUserProfile(profile: "synthetic profile")
+        let first = try await start()
+        let form = AIServiceForm(defaults: defaults)
+        form.url = "https://new.example.test/v1"
+        form.key = "synthetic"
+        XCTAssertTrue(form.save { _, _ in true })
+        XCTAssertTrue(store.applyPendingProviderChange(defaults: defaults))
+        let new = db.memory.activeLifiSessionId()
+        XCTAssertNotEqual(old, new)
+        XCTAssertTrue(first.closed)
+        XCTAssertTrue(store.messages.isEmpty)
+        XCTAssertEqual(db.memory.getUserProfile(), "synthetic profile")
+        XCTAssertEqual(db.memory.readSession(sessionId: old), "synthetic history")
+        XCTAssertFalse(store.applyPendingProviderChange(defaults: defaults))
+        XCTAssertEqual(db.memory.activeLifiSessionId(), new)
+    }
+
+    func testMalformedTimeCannotBeSilentlySavedAsNoDeadline() async throws {
+        UserDefaults.standard.set(true, forKey: LifiSettings.silentAddKey)
+        let client = try await start()
+        await client.finish(tasks: [AiTaskProposal(title: "invalid date", dueAt: "2027-02-30 09:00", note: nil)])
+        XCTAssertTrue(db.tasks.list().isEmpty)
+        XCTAssertTrue(taskCards.isEmpty)
+    }
+}

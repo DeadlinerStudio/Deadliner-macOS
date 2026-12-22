@@ -29,9 +29,27 @@ final class MonthlyInsightStore {
         self.directory = directory ?? (try? AppPaths.applicationSupportDirectory().appendingPathComponent("MonthlyReviews"))
     }
 
+    /// 配置撤销后，即使旧 Core 请求随后返回，也不再写缓存或替换当前视图。
+    func invalidatePending() {
+        let wasLoading = loading
+        pending.removeAll()
+        loading = false
+        if wasLoading { error = String(localized: "上次分析未完成，请点击重试") }
+    }
+
     /// 读取某月的洞察；没有保存过时，`generate` 为 true 才向 AI 服务发起生成（`retry` 表示用户主动要求）。
     func resolve(review: OverviewStore.MonthReview, retry: Bool = false, generate: Bool = true) {
-        guard let month = review.monthStart else { return }
+        guard let month = review.monthStart,
+              month.range(of: #"^[0-9]{4}-(0[1-9]|1[0-2])-01$"#, options: .regularExpression) != nil,
+              month.utf8.count == 10 else {
+            activeMonth = nil
+            result = nil
+            error = nil
+            awaitingRequest = false
+            monthInProgress = false
+            loading = false
+            return
+        }
         activeMonth = month
         result = nil
         error = nil
@@ -43,17 +61,25 @@ final class MonthlyInsightStore {
         let url = directory.appendingPathComponent(month + ".json")
         do {
             if FileManager.default.fileExists(atPath: url.path) {
-                let record = try JSONDecoder().decode(Record.self, from: Data(contentsOf: url))
-                if let result = record.result, result.month == month, !result.summary.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                let bytes = try Data(contentsOf: url)
+                let record = try? JSONDecoder().decode(Record.self, from: bytes)
+                if record == nil && !retry { throw CocoaError(.fileReadCorruptFile) }
+                if let result = record?.result, result.month == month, !result.summary.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     self.result = result; loading = false; return
                 }
-                if record.attempted && !retry && pending[month] == nil { error = String(localized: "上次分析未完成，请点击重试"); return }
+                if record?.attempted == true && !retry && pending[month] == nil { error = String(localized: "上次分析未完成，请点击重试"); return }
             }
             if pending[month] != nil { return }
             if !generate && !retry { awaitingRequest = true; return }
             guard LifiAvailability.shared.isAvailable else { error = String(localized: "当前构建未包含 AI 服务"); return }
             guard let config = MonthlyInsightSettings.configuration() else { error = String(localized: "配置 AI 服务后可生成月度洞察"); return }
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            if retry, FileManager.default.fileExists(atPath: url.path) {
+                let prior = try Data(contentsOf: url)
+                if (try? JSONDecoder().decode(Record.self, from: prior)) == nil {
+                    _ = try BackupFile.saveNew(prior, in: directory, name: month + "-unreadable.json")
+                }
+            }
             try JSONEncoder().encode(Record(attempted: true)).write(to: url, options: .atomic)
             let bridge = AppleMonthlyInsightBridge()
             pending[month] = bridge
@@ -61,6 +87,7 @@ final class MonthlyInsightStore {
             let metrics = "任务总数：\(review.totalTasks)\n已完成：\(review.completedTasks)\n完成率：\(review.completionRate)%\n逾期（含放弃）：\(review.overdueTasks)\n平均完成用时：\(review.averageCompletionMinutes.map { "\($0) 分钟" } ?? "无数据")"
             bridge.generate(config: config, month: String(month.prefix(7)), metrics: metrics, titles: review.completedTitles, onSuccess: { [self] summary, keywords in
                 MainActor.assumeIsolated {
+                    guard pending[month] === bridge else { return }
                     let value = MonthlyInsight(month: month, summary: summary, keywords: keywords)
                     do {
                         guard !summary.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw CocoaError(.coderInvalidValue) }
@@ -72,6 +99,7 @@ final class MonthlyInsightStore {
                 }
             }, onError: { [self] message in
                 MainActor.assumeIsolated {
+                    guard pending[month] === bridge else { return }
                     pending[month] = nil
                     if activeMonth == month { error = message; loading = false }
                 }
@@ -82,16 +110,17 @@ final class MonthlyInsightStore {
 
 @MainActor
 enum MonthlyInsightSettings {
-    static let keychain = KeychainPasswordStore(service: "com.deadliner.macos.monthly-ai")
+    static let keychain = KeychainPasswordStore(service: AppDelegate.isRunningTests
+        ? "com.deadliner.macos.testhost.monthly-ai" : "com.deadliner.macos.monthly-ai")
     static func configuration() -> AIConfig? {
         let defaults = UserDefaults.standard
         let url = defaults.string(forKey: "overview.ai.url") ?? ""
         let model = defaults.string(forKey: "overview.ai.model") ?? ""
         guard defaults.bool(forKey: "overview.ai.enabled"),
-              let parsed = URL(string: url), parsed.scheme == "https", parsed.host != nil,
-              !model.trimmingCharacters(in: .whitespaces).isEmpty,
-              let key = keychain.password(url: url, username: "api"), !key.isEmpty else { return nil }
-        return AIConfig(apiKey: key, baseUrl: url, model: model, platform: "macos", timezone: TimeZone.current.identifier,
+              let address = AIServiceForm.address(url),
+              !model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              let key = keychain.password(url: url, username: "api"), AIServiceForm.usable(key) else { return nil }
+        return AIConfig(apiKey: key, baseUrl: address, model: model, platform: "macos", timezone: TimeZone.current.identifier,
                         temperature: temperature(for: model).map { KotlinDouble(double: $0) }, nativeToolCalling: false,
                         preferredLanguage: "zh-CN")
     }
@@ -105,8 +134,11 @@ enum MonthlyInsightSettings {
 
     /// 用与月度洞察相同的地址、模型和温度发一条最短的请求，返回服务的实际回应（成功或具体错误）。
     /// 只发给用户填写的服务地址。
-    nonisolated static func probe(url: String, model: String, key: String) async -> String {
-        var address = url.trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+    nonisolated static func probe(url: String, model: String, key: String, session: URLSession = DAVSession.shared) async -> String {
+        guard var address = AIServiceForm.address(url), AIServiceForm.usable(key),
+              !model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return String(localized: "请填写 HTTPS 服务地址、模型和 API Key")
+        }
         if !address.hasSuffix("/chat/completions") { address += "/chat/completions" }
         guard let endpoint = URL(string: address), endpoint.scheme == "https" else { return String(localized: "服务地址无效（需要 https）") }
         var body: [String: Any] = ["model": model.trimmingCharacters(in: .whitespaces),
@@ -118,13 +150,15 @@ enum MonthlyInsightSettings {
         request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
         request.httpBody = try? JSONSerialization.data(withJSONObject: body)
         do {
-            let (data, response) = try await URLSession.shared.data(for: request)
+            let (data, response) = try await session.data(for: request, delegate: DAVSession.direct)
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
             if (200..<300).contains(status) { return String(localized: "连接正常（HTTP \(status)）") }
             let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
             let message = (json?["error"] as? [String: Any])?["message"] as? String
                 ?? String(data: data.prefix(300), encoding: .utf8) ?? ""
-            return "HTTP \(status)：\(message)"
+            // Some providers echo all or part of the authorization header in error responses.
+            let safe = message.replacingOccurrences(of: key, with: "•••")
+            return "HTTP \(status) · \(safe.prefix(300))"
         } catch {
             return String(localized: "请求失败：\(error.localizedDescription)")
         }

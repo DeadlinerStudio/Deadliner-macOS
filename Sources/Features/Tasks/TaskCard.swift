@@ -17,8 +17,9 @@ struct TaskCard: View {
         var postpone: (Int, Bool) -> Void = { _, _ in }
         /// 选中 / 取消选中（多选）。
         var select: () -> Void = {}
-        /// 复制与安卓相同格式的分享链接。
+        /// 保留 v1 完整任务链接，另提供 Android v6 兼容草案。
         var share: () -> Void = {}
+        var shareAndroid: (() -> Void)? = nil
         /// 查看详情；点按卡片时打开详情还是编辑窗口由任务页决定（`tap`）。
         var detail: (() -> Void)? = nil
         var tap: (() -> Void)? = nil
@@ -36,6 +37,7 @@ struct TaskCard: View {
     @AppStorage(TaskDisplaySettings.detailedRemainingKey) private var detailedRemaining = true
     @Environment(\.palette) private var t
     @State private var hovering = false
+    @State private var confirmAndroidShare = false
 
     var body: some View {
         let status = TaskStatus.indicator(task, now: now)
@@ -105,9 +107,16 @@ struct TaskCard: View {
         .animation(.easeOut(duration: 0.15), value: hovering)
         .onHover { hovering = $0 }
         .contentShape(RoundedRectangle(cornerRadius: MiuixRadius.card, style: .continuous))
-        .onTapGesture {
-            // 多选中点按切换选中；⌘ 点按进入多选。
-            if selected != nil || NSEvent.modifierFlags.contains(.command) { actions?.select() } else { (actions?.tap ?? actions?.open)?() }
+        .modifier(CardActivation(title: task.title, selected: selected, open: actions?.tap ?? actions?.open, select: actions?.select))
+        .accessibilityActions {
+            if let actions, selected == nil {
+                if !task.isAbandoned {
+                    Button(task.isCompleted ? "取消完成" : "标记完成", action: actions.toggleComplete)
+                }
+                Button("编辑", action: actions.open)
+                Button(task.isStarred ? "取消标星" : "标星", action: actions.toggleStar)
+                Button("选择", action: actions.select)
+            }
         }
         .contextMenu {
             if let actions {
@@ -117,7 +126,7 @@ struct TaskCard: View {
                 menu(actions)
             }
         }
-        .accessibilityElement(children: .contain)
+        .confirmAndroidLink($confirmAndroidShare) { actions?.shareAndroid?() }
     }
 
     /// 悬停时浮在右下角的玻璃按钮：完成 / 取消完成，以及「更多」菜单（与右键菜单相同），不占用卡片布局。
@@ -145,6 +154,7 @@ struct TaskCard: View {
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
             .fixedSize()
+            .accessibilityLabel("更多操作")
             .help("更多操作")
         }
         .foregroundStyle(t.onSurface)
@@ -171,6 +181,10 @@ struct TaskCard: View {
         Button(TaskCommands.canApply(.markArchive, to: task.state) ? "归档" : "归档（需先完成或放弃）", systemImage: "archivebox", action: actions.archive)
             .disabled(!TaskCommands.canApply(.markArchive, to: task.state))
         Button("复制分享链接", systemImage: "link", action: actions.share)
+        if actions.shareAndroid != nil {
+            Button("复制 Android v6 链接…", systemImage: "link.badge.plus") { confirmAndroidShare = true }
+                .disabled(task.dueAt == nil)
+        }
         if let addToCalendar = actions.addToCalendar, task.dueAt != nil {
             Button("添加到日历", systemImage: "calendar.badge.plus", action: addToCalendar)
         }

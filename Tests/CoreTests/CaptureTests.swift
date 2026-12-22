@@ -16,7 +16,7 @@ final class CaptureTests: XCTestCase {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         container = MacCoreContainer(databaseURL: directory.appendingPathComponent(MacCoreContainer.databaseFileName),
                                      deviceId: "macos-test-device")
-        store = CaptureStore(database: container.database)
+        store = CaptureStore(database: container.database, writes: container.writes)
     }
 
     override func tearDown() async throws {
@@ -51,6 +51,130 @@ final class CaptureTests: XCTestCase {
         XCTAssertTrue(store.items.isEmpty)
     }
 
+    func testOrganizeAsTaskPersistsBeforeConsumingAndNeedsNoAnimationCallback() throws {
+        for count in [1, 2] {
+            let ids = try (1...count).map { try XCTUnwrap(store.create("capture \($0)\nnotes")) }
+            let request = try XCTUnwrap(store.merge(Set(ids)))
+            let fields = CaptureStore.titleAndNote(request.text)
+            let draft = TaskDraft(title: fields.title, note: fields.note)
+            let db = container.database
+            let before = db.tasks.list().count
+            var saved = 0
+            let editor = TaskEditorSheet(commands: TaskCommands(database: db, writes: container.writes) {}, categoryCommands: CategoryCommands(database: db) {},
+                                         draft: draft, onSaved: {
+                saved += 1
+                XCTAssertEqual(db.tasks.list().count, before + 1)
+                self.store.markConsumed(request.id)
+            }) {}
+            try editor.saveDraft(draft)
+            XCTAssertEqual(saved, 1)
+            XCTAssertEqual(db.tasks.list().count, before + 1)
+            XCTAssertTrue(db.tasks.list().contains { $0.title == fields.title && $0.note == fields.note })
+            XCTAssertTrue(store.items.isEmpty)
+        }
+    }
+
+    func testFailedSaveDoesNotConsumeCapture() throws {
+        let id = try XCTUnwrap(store.create("keep me"))
+        let db = container.database
+        let draft = TaskDraft(title: " ")
+        let editor = TaskEditorSheet(commands: TaskCommands(database: db, writes: container.writes) {}, categoryCommands: CategoryCommands(database: db) {},
+                                     draft: draft, onSaved: { self.store.markConsumed(id) }) {}
+        XCTAssertThrowsError(try editor.saveDraft(draft))
+        XCTAssertTrue(db.tasks.list().isEmpty)
+        XCTAssertEqual(store.items.map(\.id), [id])
+    }
+
+    func testMainEditorNotifiesOnceWithThePersistedID() throws {
+        let db = container.database
+        let draft = TaskDraft(title: "main")
+        var notifications: [String] = []
+        let editor = TaskEditorSheet(commands: TaskCommands(database: db, writes: container.writes) {}, categoryCommands: CategoryCommands(database: db) {},
+                                     draft: draft, onSaved: { notifications.append("done") },
+                                     onSavedTask: { notifications.append($0) }) {}
+        try editor.saveDraft(draft)
+        XCTAssertEqual(db.tasks.list().count, 1)
+        XCTAssertEqual(notifications, [try XCTUnwrap(db.tasks.list().first?.uid), "done"])
+    }
+
+    func testNewerTextSurvivesOlderEditConsumeAndDelete() throws {
+        let id = try XCTUnwrap(store.create("first"))
+        let other = CaptureStore(database: container.database, writes: container.writes)
+        XCTAssertTrue(other.update(id, text: "newer"))
+        XCTAssertTrue(store.update(id, text: "first", expectedText: "first"))
+        XCTAssertEqual(store.items.first?.text, "newer")
+        XCTAssertFalse(store.update(id, text: "conflicting", expectedText: "first"))
+        XCTAssertFalse(store.markConsumed(id, expectedText: "first"))
+        XCTAssertFalse(store.delete([id], expected: [id: "first"]))
+        XCTAssertEqual(store.items.map(\.text), ["newer"])
+        XCTAssertTrue(store.markConsumed(id, expectedText: "newer"))
+        XCTAssertFalse(store.update(id, text: "conflicting", expectedText: "first"))
+        XCTAssertEqual(container.database.captures.find(uid: id)?.text, "newer")
+        XCTAssertTrue(store.items.isEmpty)
+    }
+
+    func testBatchDeleteOnlyAppliesToUnchangedItems() throws {
+        let id = try XCTUnwrap(store.create("first"))
+        let other = try XCTUnwrap(store.create("second"))
+        let snapshots = [id:"first", other:"second"]
+        XCTAssertTrue(store.update(id, text: "edited"))
+        XCTAssertFalse(store.delete([id,other], expected: snapshots))
+        XCTAssertEqual(store.items.map(\.id), [id])
+        XCTAssertEqual(store.items.first?.text, "edited")
+    }
+
+    func testRecoverOrganizedIdeaIsExplicitAndSurvivesReopening() throws {
+        let id = try XCTUnwrap(store.create("keep this\nsource"))
+        let other = try XCTUnwrap(store.create("other"))
+        let database = container.database
+        let saved = try TaskCommands(database: database, writes: container.writes) {}.save(TaskDraft(title: "unrelated task"))
+        let original = try XCTUnwrap(database.captures.find(uid: id))
+        XCTAssertTrue(store.markConsumed(id))
+        XCTAssertTrue(store.markConsumed(other))
+        XCTAssertTrue(store.items.isEmpty)
+        let idea = try XCTUnwrap(store.organizedIdeas().first { $0.id == id })
+        XCTAssertTrue(store.items.isEmpty)
+        XCTAssertTrue(store.restore(idea))
+        XCTAssertFalse(store.restore(idea))
+        XCTAssertEqual(store.items.map(\.id), [id])
+        let url = container.databaseURL
+        container.close()
+        container = MacCoreContainer(databaseURL: url, deviceId: "macos-test-device")
+        store = CaptureStore(database: container.database, writes: container.writes)
+        store.refresh()
+        XCTAssertEqual(store.items.map(\.id), [id])
+        XCTAssertEqual(store.organizedIdeas().map(\.id), [other])
+        let restored = try XCTUnwrap(container.database.captures.find(uid: id))
+        XCTAssertEqual(restored.createdAt, original.createdAt)
+        XCTAssertEqual(restored.text, original.text)
+        XCTAssertEqual(restored.source, original.source)
+        XCTAssertFalse(restored.isConsumed)
+        XCTAssertFalse(restored.isDeleted)
+        XCTAssertEqual(container.database.tasks.list().map(\.uid), [saved])
+    }
+
+    func testRecoveryRefusesDeletedOrStaleIdea() throws {
+        let id = try XCTUnwrap(store.create("first"))
+        XCTAssertTrue(store.markConsumed(id))
+        let idea = try XCTUnwrap(store.organizedIdeas().first)
+        let row = try XCTUnwrap(container.database.captures.find(uid: id))
+        container.database.captures.update(item: row.doCopy(uid: id, text: "newer", source: row.source,
+            createdAt: row.createdAt, updatedAt: CoreClock.now(), isConsumed: true, isDeleted: false))
+        XCTAssertFalse(store.restore(idea))
+        let current = try XCTUnwrap(store.organizedIdeas().first)
+        XCTAssertEqual(current.text, "newer")
+        container.database.captures.delete(uid: id, updatedAt: CoreClock.now())
+        XCTAssertFalse(store.restore(current))
+        XCTAssertTrue(store.organizedIdeas().isEmpty)
+        XCTAssertTrue(store.items.isEmpty)
+    }
+
+    func testRenderOrganizedIdeas() throws {
+        let id = try XCTUnwrap(store.create("QA Idea 1219\nMeeting notes · 整理书单"))
+        XCTAssertTrue(store.markConsumed(id))
+        try render(OrganizedIdeasSheet(store: store), size: NSSize(width: 520, height: 480), name: "capture-recovery")
+    }
+
     func testTitleAndNote() {
         XCTAssertEqual(CaptureStore.titleAndNote("开始每周复盘\n周日晚上 20:00\n准备模板").title, "开始每周复盘")
         XCTAssertEqual(CaptureStore.titleAndNote("开始每周复盘\n周日晚上 20:00\n准备模板").note, "周日晚上 20:00\n准备模板")
@@ -75,11 +199,15 @@ final class CaptureTests: XCTestCase {
             CaptureStore.Idea(id: "2", text: "示例灵感：整理书单\n先列出想读的五本", createdAt: now.addingTimeInterval(-7200)),
             CaptureStore.Idea(id: "3", text: "示例灵感：周末去看展", createdAt: now.addingTimeInterval(-86400 * 2)),
         ]
+        try render(Host(items: items), size: NSSize(width: 1000, height: 560), name: "capture")
+    }
+
+    private func render<V: View>(_ view: V, size: NSSize, name: String) throws {
         let output = FileManager.default.temporaryDirectory.appendingPathComponent("deadliner-snapshots", isDirectory: true)
         try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
         for scheme in [ColorScheme.light, .dark] {
-            let hosting = NSHostingView(rootView: Host(items: items).deadlinerTheme().environment(\.colorScheme, scheme))
-            hosting.frame = NSRect(x: 0, y: 0, width: 1000, height: 560)
+            let hosting = NSHostingView(rootView: view.deadlinerTheme().background(Color(nsColor: .windowBackgroundColor)).environment(\.colorScheme, scheme))
+            hosting.frame = NSRect(origin: .zero, size: size)
             let window = NSWindow(contentRect: hosting.frame, styleMask: [.borderless], backing: .buffered, defer: false)
             window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
             window.backgroundColor = .windowBackgroundColor
@@ -92,7 +220,7 @@ final class CaptureTests: XCTestCase {
             hosting.cacheDisplay(in: hosting.bounds, to: rep)
             window.orderOut(nil)
             try XCTUnwrap(rep.representation(using: .png, properties: [:]))
-                .write(to: output.appendingPathComponent("capture-\(scheme == .dark ? "dark" : "light").png"))
+                .write(to: output.appendingPathComponent("\(name)-\(scheme == .dark ? "dark" : "light").png"))
         }
     }
 }

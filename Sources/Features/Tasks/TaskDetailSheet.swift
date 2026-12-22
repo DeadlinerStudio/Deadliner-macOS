@@ -12,6 +12,8 @@ struct TaskDetailSheet: View {
     var onEdit: () -> Void
     var onAddToCalendar: () -> Void = {}
     var onShare: () -> Void
+    var onShareAndroid: (() -> Void)? = nil
+    @State private var confirmAndroidShare = false
     var onClose: () -> Void
 
     @State private var draft: TaskDraft?
@@ -51,6 +53,10 @@ struct TaskDetailSheet: View {
                     ToolbarItem(placement: .primaryAction) {
                         Menu {
                             Button("复制分享链接", systemImage: "link", action: onShare)
+                            if onShareAndroid != nil {
+                                Button("复制 Android v6 链接…", systemImage: "link.badge.plus") { confirmAndroidShare = true }
+                                    .disabled(item.dueAt == nil)
+                            }
                             Button("添加到日历", systemImage: "calendar.badge.plus", action: onAddToCalendar)
                                 .disabled(item.dueAt == nil)
                         } label: {
@@ -75,6 +81,7 @@ struct TaskDetailSheet: View {
         }
         .frame(width: 480, height: 600)
         .onAppear(perform: reload)
+        .confirmAndroidLink($confirmAndroidShare) { onShareAndroid?() }
         .onChange(of: task(taskId)?.updatedAt) { reload() }
         .alert("操作失败", isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) {
             Button("好", role: .cancel) {}

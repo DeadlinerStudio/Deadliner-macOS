@@ -55,8 +55,50 @@ extension View {
 
 /// 传统样式的滚动条（接了鼠标、或「显示滚动条」设为「始终」时）会占用宽度：内容超过一屏时才出现，
 /// 页面随之变窄、整体左移。需要稳定布局的页面先扣掉这段宽度。浮动样式（触控板）不占宽度，为 0。
+@MainActor
 enum ScrollerGutter {
     static var width: CGFloat {
         NSScroller.preferredScrollerStyle == .legacy ? NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy) : 0
+    }
+}
+
+/// Cards that contain their own controls cannot be wrapped in another Button. Keep those controls
+/// reachable and give the card itself the same default action for pointer, keyboard, and VoiceOver.
+struct CardActivation: ViewModifier {
+    let title: String
+    var selected: Bool?
+    let open: (() -> Void)?
+    var select: (() -> Void)?
+    @FocusState private var focused: Bool
+
+    func activate(command: Bool) {
+        if let select, selected != nil || command { select() }
+        else { open?() }
+    }
+
+    func handle(key: KeyEquivalent, modifiers: EventModifiers) -> KeyPress.Result {
+        guard open != nil, key == .return || key == .space,
+              modifiers.intersection([.command, .control, .option, .shift]).isEmpty else { return .ignored }
+        activate(command: false)
+        return .handled
+    }
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if open != nil {
+            content
+                .onTapGesture { activate(command: NSEvent.modifierFlags.contains(.command)) }
+                .focusable()
+                .focused($focused)
+                .onKeyPress(keys: [.return, .space], phases: .down) { press in
+                    guard focused else { return .ignored }
+                    return handle(key: press.key, modifiers: press.modifiers)
+                }
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel(Text(verbatim: title))
+                .accessibilityAddTraits(selected == true ? [.isButton, .isSelected] : .isButton)
+                .accessibilityAction { activate(command: false) }
+        } else {
+            content
+        }
     }
 }

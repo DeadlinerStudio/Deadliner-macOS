@@ -70,6 +70,9 @@ struct SettingsView: View {
     @State private var message: String?
     @State private var checks: [WebDavProbe.Check] = []
     @State private var probing = false
+    @State private var probeTask: _Concurrency.Task<Void, Never>?
+    @State private var passwordAccount: SyncSettings?
+    private var hasStoredPassword: Bool { passwordAccount?.sameAccount(as: form) == true }
     @State private var backupMessage: String?
     @State private var pendingImport: PendingImport?
     @AppStorage(TaskDisplaySettings.forwardProgressKey) private var forwardProgress = false
@@ -131,17 +134,23 @@ struct SettingsView: View {
             }
         }
         .onAppear { form = sync.settings }
+        .onChange(of: form) { old, new in
+            invalidateProbe()
+            if !old.sameAccount(as: new) { password = "" }
+        }
+        .onChange(of: password) { invalidateProbe() }
+        .onDisappear { invalidateProbe() }
         .alert("云端没有找到同步文件", isPresented: Binding(
-            get: { sync.status == .awaitingConfirmation }, set: { _ in }
-        )) {
+            get: { sync.pendingCreation != nil }, set: { _ in }
+        ), presenting: sync.pendingCreation) { confirmation in
             Button("先检查地址", role: .cancel) {
-                sync.cancelPendingSync()
+                guard sync.cancelPendingSync(confirmation) else { return }
                 form = sync.settings
                 message = String(localized: "同步已关闭，请确认服务器地址与手机一致")
             }
-            Button("新建同步文件") { sync.confirmCreatingRemoteFile() }
-        } message: {
-            Text(verbatim: String(localized: "在 \(sync.remoteFileURL) 没有找到同步文件。\n\n如果手机已经在使用同步，通常是服务器地址不一致（例如少了一层文件夹）。请对照手机「云与同步 → WebDAV」中的地址。\n\n只有这是第一台开始同步的设备时，才选择「新建同步文件」。"))
+            Button("新建同步文件") { sync.confirmCreatingRemoteFile(confirmation) }
+        } message: { confirmation in
+            Text(verbatim: String(localized: "在 \(confirmation.remoteFileURL) 没有找到同步文件。\n\n如果手机已经在使用同步，通常是服务器地址不一致（例如少了一层文件夹）。请对照手机「云与同步 → WebDAV」中的地址。\n\n只有这是第一台开始同步的设备时，才选择「新建同步文件」。"))
         }
     }
 
@@ -281,7 +290,17 @@ struct SettingsView: View {
         Section {
             TextField("服务器地址", text: $form.serverURL, prompt: Text("https://dav.jianguoyun.com/dav/"))
             TextField("用户名", text: $form.username, prompt: Text("账号邮箱"))
-            SecureField("应用密码", text: $password, prompt: Text(sync.hasPassword ? "已保存在钥匙串（留空则不修改）" : "第三方应用密码"))
+            SecureField("应用密码", text: $password, prompt: Text(hasStoredPassword ? "已保存在钥匙串（留空则不修改）" : "第三方应用密码"))
+                .task(id: form) {
+                    let account = form
+                    passwordAccount = nil
+                    guard account.validationError == nil else { return }
+                    // 不在 body 里同步读钥匙串。输入尚未完成时也不逐字查询。
+                    do { try await _Concurrency.Task.sleep(for: .milliseconds(200)) } catch { return }
+                    let exists = await sync.storedPassword(for: account)?.isEmpty == false
+                    guard !_Concurrency.Task.isCancelled, account.sameAccount(as: form) else { return }
+                    passwordAccount = exists ? account : nil
+                }
             Toggle("启用同步", isOn: $form.enabled)
             HStack {
                 if let message {
@@ -289,7 +308,7 @@ struct SettingsView: View {
                 }
                 Spacer()
                 Button(probing ? "检测中…" : "检测服务器") { probe() }
-                    .disabled(probing || form.validationError != nil || (password.isEmpty && !sync.hasPassword))
+                    .disabled(probing || form.validationError != nil || (password.isEmpty && !hasStoredPassword))
                 Button("保存") { save() }
                     .buttonStyle(.borderedProminent)
             }
@@ -864,6 +883,7 @@ struct SettingsView: View {
     private func save() {
         do {
             try sync.save(form, password: password.isEmpty ? nil : password)
+            if !password.isEmpty { passwordAccount = form }
             password = ""
             message = form.enabled ? String(localized: "已保存，开始同步") : String(localized: "已保存，同步已关闭")
         } catch {
@@ -871,15 +891,28 @@ struct SettingsView: View {
         }
     }
 
-    private func probe() {
-        let probePassword = password.isEmpty
-            ? KeychainPasswordStore().password(url: form.normalizedURL, username: form.username) ?? ""
-            : password
-        probing = true
+    private func invalidateProbe() {
+        probeTask?.cancel()
+        probeTask = nil
+        probing = false
         checks = []
-        let settings = form
-        _Concurrency.Task {
-            let result = await WebDavProbe(settings: settings, password: probePassword).run()
+    }
+
+    private func probe() {
+        invalidateProbe()
+        probing = true
+        let account = form
+        let typed = password
+        probeTask = _Concurrency.Task {
+            let secret = typed.isEmpty ? await sync.storedPassword(for: account) : typed
+            guard !_Concurrency.Task.isCancelled else { return }
+            guard let secret, !secret.isEmpty else {
+                message = String(localized: "请填写应用密码")
+                probing = false
+                return
+            }
+            let result = await WebDavProbe(settings: account, password: secret).run()
+            guard !_Concurrency.Task.isCancelled, form == account, password == typed else { return }
             checks = result
             probing = false
         }

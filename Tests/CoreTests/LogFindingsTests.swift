@@ -131,7 +131,7 @@ final class TransientSyncErrorTests: XCTestCase {
         XCTAssertTrue(SyncController.isTransient("Network is unavailable"))
         XCTAssertFalse(SyncController.isTransient("WebDAV request failed: HTTP 401"))
         XCTAssertFalse(SyncController.isTransient("Failed to merge sync snapshot: invalid"))
-        XCTAssertTrue(SyncController.friendly("Error Domain=NSURLErrorDomain Code=-1003").hasPrefix("连不上服务器"))
+        XCTAssertTrue(SyncController.friendly("Error Domain=NSURLErrorDomain Code=-1003").hasPrefix(localizedExpectation("连不上服务器", "Can't reach the server")))
     }
 }
 
@@ -172,7 +172,7 @@ final class SyncWakeTests: XCTestCase {
         // Core 在前台会自动重试；连续第二次仍失败才显示。
         try await waitUntil(timeout: 20) { sync.log.count >= 2 }
         guard case .failed(let message) = sync.status else { return XCTFail("连续失败应显示为失败：\(sync.status)") }
-        XCTAssertTrue(message.hasPrefix("连不上服务器"), message)
+        XCTAssertTrue(message.hasPrefix(localizedExpectation("连不上服务器", "Can't reach the server")), message)
     }
 
     func testWakeGraceHoldsSyncUntilItEnds() async throws {

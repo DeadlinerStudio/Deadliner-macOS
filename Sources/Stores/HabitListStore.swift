@@ -43,16 +43,20 @@ final class HabitListStore {
         guard bridge == nil else { return refresh() }
         let bridge = IosHabitListStateBridge(habitRepository: database.habits, notificationOrchestrator: nil)
         self.bridge = bridge
-        bridge.start { [weak self] state in
-            MainActor.assumeIsolated { self?.apply(state) }
+        bridge.start { [weak self, weak bridge] state in
+            MainActor.assumeIsolated {
+                guard let self, let bridge, self.bridge === bridge else { return }
+                self.apply(state)
+            }
         }
     }
 
     func refresh() { bridge?.refresh() }
 
     func stop() {
-        bridge?.close()
+        let old = bridge
         bridge = nil
+        old?.close()
     }
 
     /// 切换查看的日期（`yyyy-MM-dd`）。

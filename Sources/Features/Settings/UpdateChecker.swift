@@ -21,23 +21,47 @@ enum UpdateChecker {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
     }
 
-    /// 比较版本号（忽略开头的 v，按数字逐段比较，缺少的段按 0）。
+    private static func unprefixed(_ value: String) -> String {
+        let tag = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        return tag.first == "v" || tag.first == "V" ? String(tag.dropFirst()) : tag
+    }
+
+    /// 兼容原有一至四段数字版本。构建信息不参与排序，预发布版低于同号正式版。
     static func compare(_ lhs: String, _ rhs: String) -> ComparisonResult {
-        func parts(_ value: String) -> [Int] {
-            value.trimmingCharacters(in: .whitespaces).trimmingCharacters(in: CharacterSet(charactersIn: "vV"))
-                .split(whereSeparator: { $0 == "." || $0 == "-" }).map { Int($0.prefix(while: \.isNumber)) ?? 0 }
+        func parts(_ value: String) -> (numbers: [Int], preview: [Substring]) {
+            let tag = unprefixed(value).prefix { $0 != "+" }
+            let numbers = tag.prefix { $0 != "-" }
+            let preview = tag.dropFirst(numbers.count).dropFirst().split(separator: ".")
+            return (numbers.split(separator: ".").map { Int($0) ?? 0 }, preview)
         }
         let a = parts(lhs), b = parts(rhs)
-        for index in 0..<max(a.count, b.count) {
-            let x = index < a.count ? a[index] : 0, y = index < b.count ? b[index] : 0
+        for index in 0..<max(a.numbers.count, b.numbers.count) {
+            let x = index < a.numbers.count ? a.numbers[index] : 0
+            let y = index < b.numbers.count ? b.numbers[index] : 0
             if x != y { return x < y ? .orderedAscending : .orderedDescending }
         }
-        return .orderedSame
+        if a.preview.isEmpty != b.preview.isEmpty {
+            return a.preview.isEmpty ? .orderedDescending : .orderedAscending
+        }
+        for (x, y) in zip(a.preview, b.preview) where x != y {
+            let numericX = x.allSatisfy(\.isNumber), numericY = y.allSatisfy(\.isNumber)
+            if numericX != numericY { return numericX ? .orderedAscending : .orderedDescending }
+            if numericX {
+                // A numeric identifier can be longer than a machine integer.
+                let m = x.drop { $0 == "0" }, n = y.drop { $0 == "0" }
+                if m.count != n.count { return m.count < n.count ? .orderedAscending : .orderedDescending }
+                if m != n { return m < n ? .orderedAscending : .orderedDescending }
+            } else {
+                return x < y ? .orderedAscending : .orderedDescending
+            }
+        }
+        if a.preview.count == b.preview.count { return .orderedSame }
+        return a.preview.count < b.preview.count ? .orderedAscending : .orderedDescending
     }
 
     static func outcome(latestTag: String, page: URL?, current: String = currentVersion) -> Outcome {
         compare(current, latestTag) == .orderedAscending
-            ? .available(version: latestTag.trimmingCharacters(in: CharacterSet(charactersIn: "vV")), page: page ?? releasesPage)
+            ? .available(version: unprefixed(latestTag), page: page ?? releasesPage)
             : .upToDate(current: current)
     }
 
@@ -50,6 +74,13 @@ enum UpdateChecker {
             throw URLError(.badServerResponse)
         }
         let release = try JSONDecoder().decode(Release.self, from: data)
-        return outcome(latestTag: release.tagName, page: release.htmlURL, current: current)
+        let tag = release.tagName
+        guard tag.utf8.count <= 100,
+              tag.range(of: #"^[vV]?[0-9]{1,9}(?:\.[0-9]{1,9}){0,3}(?:-[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*)?(?:\+[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*)?\z"#,
+                        options: .regularExpression) != nil else { throw URLError(.cannotParseResponse) }
+        // Only offer the corresponding tag in this repository. A missing or unrelated URL
+        // still allows the user to visit the project's known release index.
+        let expected = releasesPage.appendingPathComponent("tag").appendingPathComponent(tag)
+        return outcome(latestTag: tag, page: release.htmlURL == expected ? expected : releasesPage, current: current)
     }
 }

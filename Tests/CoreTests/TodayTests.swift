@@ -22,6 +22,20 @@ final class TodayTests: XCTestCase {
                              isAllDay: allDay, notes: "", calendarId: "cal", calendarTitle: "工作")
     }
 
+    func testCalendarQueryMayLoseAccessBeforeReturningToBrief() {
+        let row = event("QA confidential", start: 5, end: 15)
+        func prompt(_ hasReadAccess: Bool, excluding: Set<String>) -> String {
+            TodayPlan.briefRequest(now: now) { _ in
+                .events(CalendarBridge.visibleAfterQuery([row], hasReadAccess: hasReadAccess, excluded: excluding))
+            }
+        }
+        XCTAssertFalse(prompt(false, excluding: []).contains(row.title))
+        XCTAssertFalse(prompt(true, excluding: [row.calendarId]).contains(row.title))
+        XCTAssertTrue(prompt(true, excluding: ["other"]).contains(row.title))
+        XCTAssertEqual(TodayPlan.agenda(events: [event("   ", start: 5, end: 15)], now: now).first?.title,
+                       localizedExpectation("日历事件", "Calendar event"))
+    }
+
     private func habit(_ id: String, due: Bool, completed: Bool = false) -> HabitItem {
         HabitItem(id: id, name: id, note: "", colorHex: nil, categoryId: nil, doneCount: completed ? 1 : 0, targetCount: 1,
                   isCompleted: completed, canApplyPrimaryAction: true, actionKind: .checkOff, actionAmount: 1, unit: nil,
@@ -140,6 +154,31 @@ final class TodayTests: XCTestCase {
         XCTAssertEqual(TodayPlan.nowIndex(Array(timeline.prefix(3)), now: now), 3)
     }
 
+    func testPlanUsesFreshPermissionAndNeverSendsEventNotesOrCalendarIdentifiers() {
+        let meeting = CalendarBridge.Event(id: "qa-identifier", title: "QA Meeting", start: now,
+                                           end: now.addingTimeInterval(3600), isAllDay: false, notes: "QA Secret",
+                                           calendarId: "qa-private", calendarTitle: "QA Business")
+        var state = TodayCalendar.events([meeting])
+        var calls = 0
+        func prompt() -> String {
+            TodayPlan.briefRequest(now: now) { instant in
+                calls += 1
+                XCTAssertEqual(instant, self.now)
+                return state
+            }
+        }
+        let first = prompt()
+        XCTAssertTrue(first.contains("QA Meeting"))
+        for secret in [meeting.id, meeting.notes, meeting.calendarId, meeting.calendarTitle] {
+            XCTAssertFalse(first.contains(secret))
+        }
+        for updated in [TodayCalendar.needsAccess, .denied, .events([])] {
+            state = updated
+            XCTAssertFalse(prompt().contains("QA Meeting"))
+        }
+        XCTAssertEqual(calls, 4)
+    }
+
     func testLifiPromptListsTodaysCalendar() {
         let prompt = TodayPlan.lifiPrompt(now: now, events: [event("周会", start: 3600, end: 7200),
                                                               event("假期", start: 0, end: 3600, allDay: true)], calendar: calendar)
@@ -156,8 +195,8 @@ final class TodayTests: XCTestCase {
         XCTAssertFalse(standard.showsWeek || standard.splitsTomorrow || standard.showsTimeline || standard.showsIdeas || standard.showsLifi)
         XCTAssertTrue(full.showsCompleted && full.showsAgenda && full.showsFocus && full.showsWeek && full.splitsTomorrow
                       && full.showsTimeline && full.showsIdeas && full.showsLifi)
-        XCTAssertEqual(TodayContent.focusText(0), "0分钟")
-        XCTAssertEqual(TodayContent.focusText(4800), "1小时20分")
+        XCTAssertEqual(TodayContent.focusText(0), localizedExpectation("0分钟", "0 min"))
+        XCTAssertEqual(TodayContent.focusText(4800), localizedExpectation("1小时20分", "1h 20m"))
     }
 
     func testTodayIsTheFirstPage() {

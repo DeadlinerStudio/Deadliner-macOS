@@ -7,12 +7,12 @@ final class DailyBriefTests: XCTestCase {
     private var defaults: UserDefaults!
     private let suite = "deadliner-brief-tests"
 
-    override func setUp() {
+    override func setUp() async throws {
         defaults = UserDefaults(suiteName: suite)
         defaults.removePersistentDomain(forName: suite)
     }
 
-    override func tearDown() { defaults.removePersistentDomain(forName: suite) }
+    override func tearDown() async throws { defaults.removePersistentDomain(forName: suite) }
 
     private func at(_ day: Int, _ hour: Int, _ minute: Int = 0) -> Date {
         Calendar.current.date(from: DateComponents(year: 2026, month: 11, day: day, hour: hour, minute: minute))!

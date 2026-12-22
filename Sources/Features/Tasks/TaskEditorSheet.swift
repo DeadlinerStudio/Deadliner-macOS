@@ -132,7 +132,7 @@ struct TaskEditorSheet: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("保存") {
                         addSubtask()
-                        perform { onSavedTask?(try commands.save(draft)); onSaved?() }
+                        perform { try saveDraft(draft) }
                     }
                     .disabled(!draft.isValid || isLocked)
                 }
@@ -166,6 +166,13 @@ struct TaskEditorSheet: View {
         let calendar = Calendar.current
         let tomorrow = calendar.date(byAdding: .day, value: 1, to: Date())!
         return calendar.date(bySettingHour: 23, minute: 59, second: 0, of: tomorrow) ?? tomorrow
+    }
+
+    func saveDraft(_ value: TaskDraft) throws {
+        // 整理灵感时没有进度动画回调。Swift 会跳过 nil 可选调用的实参，保存必须单独执行。
+        let id = try commands.save(value)
+        onSavedTask?(id)
+        onSaved?()
     }
 
     private func addSubtask() {

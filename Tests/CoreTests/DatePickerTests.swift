@@ -100,10 +100,10 @@ final class DatePickerTests: XCTestCase {
 
     func testFieldLabel() {
         let now = date(2026, 11, 4, 10)
-        XCTAssertEqual(DeadlinerDateMath.label(date(2026, 11, 4, 23, 59), mode: .dateAndTime, now: now, calendar: calendar), "今天 23:59")
-        XCTAssertEqual(DeadlinerDateMath.label(date(2026, 11, 5), mode: .date, now: now, calendar: calendar), "明天")
-        XCTAssertEqual(DeadlinerDateMath.label(date(2026, 11, 9, 9), mode: .dateAndTime, now: now, calendar: calendar), "11月9日 周一 09:00")
-        XCTAssertEqual(DeadlinerDateMath.label(date(2027, 1, 3), mode: .date, now: now, calendar: calendar), "2027年1月3日 周日")
+        XCTAssertEqual(DeadlinerDateMath.label(date(2026, 11, 4, 23, 59), mode: .dateAndTime, now: now, calendar: calendar), localizedExpectation("今天 23:59", "Today 23:59"))
+        XCTAssertEqual(DeadlinerDateMath.label(date(2026, 11, 5), mode: .date, now: now, calendar: calendar), localizedExpectation("明天", "Tomorrow"))
+        XCTAssertEqual(DeadlinerDateMath.label(date(2026, 11, 9, 9), mode: .dateAndTime, now: now, calendar: calendar), localizedExpectation("11月9日 周一 09:00", "Mon, Nov 9 09:00"))
+        XCTAssertEqual(DeadlinerDateMath.label(date(2027, 1, 3), mode: .date, now: now, calendar: calendar), localizedExpectation("2027年1月3日 周日", "Sun, Jan 3, 2027"))
         XCTAssertEqual(DeadlinerDateMath.label(date(2027, 1, 3, 7, 5), mode: .time, now: now, calendar: calendar), "07:05")
     }
 
@@ -154,6 +154,19 @@ final class DatePickerTests: XCTestCase {
         let rep = try XCTUnwrap(hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds))
         hosting.cacheDisplay(in: hosting.bounds, to: rep)
         window.orderOut(nil)
+        if name.hasPrefix("datepicker-panel") {
+            // 面板有 14pt 水平内边距。过宽的一行曾把整个周一列和「上个月」挤出左边界。
+            let bg = try XCTUnwrap(rep.colorAt(x: 0, y: 0)?.usingColorSpace(.sRGB))
+            var edgeInk = 0
+            for y in 0..<rep.pixelsHigh {
+                for x in [2, rep.pixelsWide - 3] {
+                    guard let c = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
+                    if max(abs(c.redComponent - bg.redComponent), abs(c.greenComponent - bg.greenComponent),
+                           abs(c.blueComponent - bg.blueComponent)) > 0.06 { edgeInk += 1 }
+                }
+            }
+            XCTAssertEqual(edgeInk, 0, "\(name) 日期或快捷操作超出了左右边界")
+        }
         let url = output.appendingPathComponent("\(name).png")
         try XCTUnwrap(rep.representation(using: .png, properties: [:])).write(to: url)
         print("SNAPSHOT \(url.path)")

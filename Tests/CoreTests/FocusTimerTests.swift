@@ -111,6 +111,58 @@ final class FocusTimerTests: XCTestCase {
         try await waitUntil { self.timer.running == nil }
     }
 
+    func testConfirmationRejectsChangedTaskAndReplacementSession() async throws {
+        let id = try makeTask("QA timer")
+        let db = container.database
+        let scope = container.writes
+        let commands = TaskCommands(database: db, writes: scope) {}
+        var conflict: TimerConflict?
+        commands.onTimerConflict = { conflict = $0 }
+        timer.startTask(id, minutes: nil)
+        try await waitUntil { self.timer.running != nil && !self.timer.isBusy }
+        try commands.delete(id)
+        let pending = try XCTUnwrap(conflict)
+        XCTAssertTrue(pending.isCurrent(database: db, writes: scope, runningID: timer.running?.sessionId))
+        var draft = try XCTUnwrap(commands.draft(for: id))
+        draft.note = "QA changed"
+        try commands.save(draft)
+        XCTAssertFalse(pending.isCurrent(database: db, writes: scope, runningID: timer.running?.sessionId))
+        try commands.delete(id)
+        let second = try XCTUnwrap(conflict)
+        XCTAssertTrue(second.isCurrent(database: db, writes: scope, runningID: timer.running?.sessionId))
+        timer.discard()
+        try await waitUntil { self.timer.running == nil && !self.timer.isBusy }
+        timer.startTask(id, minutes: nil)
+        try await waitUntil { self.timer.running != nil && !self.timer.isBusy }
+        XCTAssertFalse(second.isCurrent(database: db, writes: scope, runningID: timer.running?.sessionId))
+        XCTAssertEqual(commands.item(id)?.note, "QA changed")
+        timer.discard()
+        try await waitUntil { self.timer.running == nil }
+    }
+
+    func testHabitDeleteGuardWorksBeforeTheViewReceivesTheTimerEvent() async throws {
+        let db = container.database
+        let scope = container.writes
+        let commands = HabitCommands(database: db, writes: scope) {}
+        let id = try commands.save(HabitDraft(name: "QA timing"))
+        timer.startHabit(id, minutes: nil)
+        try await waitUntil { self.timer.running != nil && !self.timer.isBusy }
+        // Avoid calling the unguarded Kotlin method if an incompatible schema stops exposing the timer.
+        let active = try XCTUnwrap(scope.activeTimer)
+        guard active.habit_uid == id else { XCTFail("The fixture must have a bound active timer"); return }
+        var conflict: TimerConflict?
+        commands.isTiming = { _ in false }
+        commands.onTimerConflict = { conflict = $0 }
+        commands.delete(id)
+        let pending = try XCTUnwrap(conflict)
+        XCTAssertTrue(pending.isCurrent(database: db, writes: scope, runningID: timer.running?.sessionId))
+        _ = db.habits.applyPrimaryRecordAction(habitUid: id, occurredOn: HabitDates.string(Date()), occurredAt: CoreClock.now())
+        XCTAssertFalse(pending.isCurrent(database: db, writes: scope, runningID: timer.running?.sessionId))
+        XCTAssertNotNil(commands.draft(for: id))
+        timer.discard()
+        try await waitUntil { self.timer.running == nil }
+    }
+
     func testDiscardSavesNothingAndHabitArchiveIsGuarded() async throws {
         var habit = HabitDraft()
         habit.name = "示例专注习惯"
@@ -141,16 +193,12 @@ final class FocusTimerTests: XCTestCase {
         timer.selectTask(taskId)
         func save<V: View>(_ view: V, _ name: String, width: CGFloat, height: CGFloat) throws {
             for scheme in [ColorScheme.light, .dark] {
-                let renderer = ImageRenderer(content: view.environment(\.focusTimer, timer).deadlinerTheme()
+                // 原生按钮不能用 ImageRenderer 截取，否则计时行只显示黄色占位图。
+                try windowCapture(view.environment(\.focusTimer, timer).deadlinerTheme()
                     .environment(\.colorScheme, scheme).frame(width: width, height: height)
-                    .background(scheme == .dark ? Color.black : Color.white))
-                renderer.scale = 2
-                let image = try XCTUnwrap(renderer.nsImage)
-                let bitmap = try XCTUnwrap(NSBitmapImageRep(data: try XCTUnwrap(image.tiffRepresentation)))
-                let url = FileManager.default.temporaryDirectory
-                    .appendingPathComponent("deadliner-snapshots/focus-\(name)-\(scheme == .dark ? "dark" : "light").png")
-                try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-                try XCTUnwrap(bitmap.representation(using: .png, properties: [:])).write(to: url)
+                    .background(scheme == .dark ? Color.black : Color.white),
+                    size: NSSize(width: width, height: height), scheme: scheme,
+                    name: "focus-\(name)-\(scheme == .dark ? "dark" : "light")")
             }
         }
         timer.startTask(taskId, minutes: 25)
@@ -197,7 +245,7 @@ final class FocusTimerTests: XCTestCase {
         XCTAssertEqual(FocusTimerStore.clock(25 * 60), "25:00")
         XCTAssertEqual(FocusTimerStore.clock(3600 + 5 * 60 + 9), "1:05:09")
         XCTAssertNil(FocusTimerStore.message(for: "APPLIED"))
-        XCTAssertEqual(FocusTimerStore.message(for: "TIMER_ALREADY_ACTIVE"), "已经有一个正在进行的专注，请先结束它")
+        XCTAssertEqual(FocusTimerStore.message(for: "TIMER_ALREADY_ACTIVE"), localizedExpectation("已经有一个正在进行的专注，请先结束它", "A focus session is already running. End it first."))
     }
 
     private func waitUntil(timeout: TimeInterval = 5, _ condition: @MainActor () -> Bool) async throws {

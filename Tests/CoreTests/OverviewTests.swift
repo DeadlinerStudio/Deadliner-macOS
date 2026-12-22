@@ -163,10 +163,10 @@ final class OverviewTests: XCTestCase {
     }
 
     func testSamePeriodComparisonHandlesShortMonthsAndZeroBaseline() {
-        XCTAssertEqual(OverviewPeriod.comparison(current: [2, 3, 100], previous: [1, 4, 0], day: 2), "较上月同期持平")
-        XCTAssertEqual(OverviewPeriod.comparison(current: [3], previous: [0], day: 31), "较上月同期新增 3 项")
-        XCTAssertEqual(OverviewPeriod.comparison(current: [1, 1], previous: [1], day: 31), "较上月同期增长 100.0%")
-        XCTAssertEqual(OverviewPeriod.comparison(current: [], previous: [2], day: 1), "较上月同期减少 100.0%")
+        XCTAssertEqual(OverviewPeriod.comparison(current: [2, 3, 100], previous: [1, 4, 0], day: 2), localizedExpectation("较上月同期持平", "Same as the same period last month"))
+        XCTAssertEqual(OverviewPeriod.comparison(current: [3], previous: [0], day: 31), localizedExpectation("较上月同期新增 3 项", "3 more than the same period last month"))
+        XCTAssertEqual(OverviewPeriod.comparison(current: [1, 1], previous: [1], day: 31), localizedExpectation("较上月同期增长 100.0%", "Increase 100.0% vs. the same period last month"))
+        XCTAssertEqual(OverviewPeriod.comparison(current: [], previous: [2], day: 1), localizedExpectation("较上月同期减少 100.0%", "Decrease 100.0% vs. the same period last month"))
     }
 
     func testMonthlyInsightCacheIsImmutableAndFailureDoesNotAutoRetry() throws {
@@ -183,7 +183,7 @@ final class OverviewTests: XCTestCase {
         try Data("{\"attempted\":true}".utf8).write(to: url)
         insight.resolve(review: review)
         XCTAssertNil(insight.result)
-        XCTAssertEqual(insight.error, "上次分析未完成，请点击重试")
+        XCTAssertEqual(insight.error, localizedExpectation("上次分析未完成，请点击重试", "The last analysis didn't finish. Click to retry"))
         XCTAssertFalse(insight.loading)
     }
 
@@ -312,9 +312,9 @@ final class OverviewTests: XCTestCase {
         XCTAssertEqual(OverviewMetricsCard.percent(66.6), "67%")
         XCTAssertEqual(OverviewMetricsCard.pointDelta(10), "+10%")
         XCTAssertNil(OverviewMetricsCard.pointDelta(0.1))
-        XCTAssertEqual(OverviewMetricsCard.minutes(45), "45 分钟")
-        XCTAssertEqual(OverviewMetricsCard.minutes(90), "1.5 小时")
-        XCTAssertEqual(OverviewMetricsCard.minutes(2880), "2.0 天")
+        XCTAssertEqual(OverviewMetricsCard.minutes(45), localizedExpectation("45 分钟", "45 min"))
+        XCTAssertEqual(OverviewMetricsCard.minutes(90), localizedExpectation("1.5 小时", "1.5 hours"))
+        XCTAssertEqual(OverviewMetricsCard.minutes(2880), localizedExpectation("2.0 天", "2.0 days"))
     }
 
     private func waitUntil(timeout: TimeInterval = 5, _ condition: @MainActor () -> Bool) async throws {

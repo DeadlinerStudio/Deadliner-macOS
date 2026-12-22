@@ -14,6 +14,7 @@ struct LifiToolExecutor {
         let tool: String
         let json: String
         let message: String
+        var pendingUserConfirmation = false
     }
 
     static func name(of call: ToolCall) -> String {
@@ -51,7 +52,7 @@ struct LifiToolExecutor {
             let item = TaskItemPayload(id: nil, name: name, due: due, note: tool.note ?? "")
             return encode("create_task", CreateTaskPayload(ok: true, task: item, createdTasks: [item], items: [.init(ok: true, item: item, message: nil)],
                                                            summary: .init(total: 1, success: 1, failed: 0), pendingUserConfirmation: true),
-                          message: String(localized: "已生成任务草案，请确认是否创建"))
+                          message: String(localized: "已生成任务草案，请确认是否创建"), pendingUserConfirmation: true)
         case let tool as ToolCall.UpdateDeadline:
             return updateDeadline(uid: tool.taskId, newDue: tool.newDueTime)
         case let tool as ToolCall.ReadHabits:
@@ -64,7 +65,7 @@ struct LifiToolExecutor {
                                         goalType: lifetime ? "TOTAL" : "PER_PERIOD", totalTarget: lifetime ? Int(tool.goal.targetCount) : nil)
             return encode("create_habit", CreateHabitPayload(ok: true, habit: item, createdHabits: [item], items: [.init(ok: true, item: item, message: nil)],
                                                              summary: .init(total: 1, success: 1, failed: 0), pendingUserConfirmation: true),
-                          message: String(localized: "已生成习惯草案，请确认是否创建"))
+                          message: String(localized: "已生成习惯草案，请确认是否创建"), pendingUserConfirmation: true)
         default:
             return failure("unknown", "UNSUPPORTED_TOOL", String(localized: "Lifi 请求了未支持的工具"))
         }
@@ -93,9 +94,13 @@ struct LifiToolExecutor {
     private func readTasks(days: Int?, status: String?, keywords: [String], limit: Int, sort: String?, now: Date) -> Result {
         let all = database.tasks.list().filter { !$0.isDeleted }.map(TaskItem.init(core:))
             .filter { $0.state != .archived && $0.state != .abandonedArchived }
+        guard (days ?? 7) >= 0 else {
+            return failure("read_tasks", "INVALID_ARGS", String(localized: "查询天数不能为负数。"))
+        }
         let range = TimeInterval(days ?? 7) * 86400
         let words = keywords.map { $0.lowercased() }.filter { !$0.isEmpty }
-        let want = (status ?? "OPEN").uppercased()
+        let requested = (status ?? "OPEN").uppercased()
+        let want = ["OPEN", "DONE", "ALL"].contains(requested) ? requested : "OPEN"
         func statusMatches(_ task: TaskItem) -> Bool {
             want == "OPEN" ? task.state == .active : want == "DONE" ? task.isCompleted : true
         }
@@ -104,17 +109,19 @@ struct LifiToolExecutor {
         }
         var picked = all.filter { task in
             guard statusMatches(task), keywordMatches(task) else { return false }
+            if days == 0 { return true }  // Core uses zero for an unrestricted date range.
             if let due = task.dueAt { return due >= now - range && due <= now + range }
-            if let updated = task.updatedAt ?? task.createdAt { return updated >= now - range }
-            return !words.isEmpty
+            if let updated = task.updatedAt ?? task.createdAt { return updated >= now - range && updated <= now + range }
+            return days == nil && !words.isEmpty
         }
-        if picked.isEmpty && words.isEmpty { picked = all.filter(statusMatches) }
+        // Preserve the implicit query's fallback. Never expand an explicitly approved window.
+        if days == nil && picked.isEmpty && words.isEmpty { picked = all.filter(statusMatches) }
         if (sort ?? "").uppercased() == "UPDATED_DESC" {
             picked.sort { ($0.updatedAt ?? $0.dueAt ?? .distantPast) > ($1.updatedAt ?? $1.dueAt ?? .distantPast) }
         } else {
             picked.sort { ($0.dueAt ?? $0.updatedAt ?? .distantFuture) < ($1.dueAt ?? $1.updatedAt ?? .distantFuture) }
         }
-        picked = Array(picked.prefix(max(1, limit)))
+        picked = Array(picked.prefix(min(50, max(1, limit))))
         let overdue = picked.filter { ($0.dueAt ?? .distantFuture) < now }.count
         let soon = picked.filter { guard let due = $0.dueAt else { return false }; return due >= now && due <= now + 86400 }.count
         let payload = ReadTasksPayload(
@@ -150,7 +157,8 @@ struct LifiToolExecutor {
         let outcome = database.tasks.update(task: updated).outcome.name
         guard outcome == "APPLIED" || outcome == "NO_OP" else { return failure("update_deadline", outcome, String(localized: "无法修改这个任务的截止时间")) }
         didChange()
-        let item = TaskItemPayload(id: task.uid, name: task.title, due: TaskShareLink.localString(due), note: task.note)
+        // The user approved a date change. Keep the tool schema, but never attach private local notes.
+        let item = TaskItemPayload(id: task.uid, name: task.title, due: TaskShareLink.localString(due), note: "")
         return encode("update_deadline", UpdateDeadlinePayload(ok: true, task: item), message: String(localized: "已更新截止时间：\(task.title)"))
     }
 
@@ -158,9 +166,9 @@ struct LifiToolExecutor {
         encode(tool, Failure(ok: false, errorCode: code, message: message), message: String(localized: "工具执行失败：\(message)"))
     }
 
-    private func encode<T: Encodable>(_ tool: String, _ payload: T, message: String) -> Result {
+    private func encode<T: Encodable>(_ tool: String, _ payload: T, message: String, pendingUserConfirmation: Bool = false) -> Result {
         let json = (try? String(data: JSONEncoder().encode(payload), encoding: .utf8)) ?? #"{"ok":false}"#
-        return Result(tool: tool, json: json, message: message)
+        return Result(tool: tool, json: json, message: message, pendingUserConfirmation: pendingUserConfirmation)
     }
 
     // MARK: - 结果格式（与 iOS 相同）

@@ -28,6 +28,7 @@ final class DailyBriefController {
     }
 
     func start() {
+        guard timer == nil else { return }
         let workspace = NSWorkspace.shared.notificationCenter
         for name in [NSWorkspace.didWakeNotification, NSWorkspace.sessionDidBecomeActiveNotification, NSWorkspace.screensDidWakeNotification] {
             observers.append(workspace.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
@@ -72,7 +73,7 @@ final class DailyBriefController {
         }
         if defaults.bool(forKey: DailyBriefSettings.fixedTimeKey), defaults.string(forKey: DailyBriefSettings.lastFixedKey) != today {
             let minutes = defaults.object(forKey: DailyBriefSettings.fixedMinutesKey) as? Int ?? 9 * 60
-            let fire = calendar.date(byAdding: .minute, value: minutes, to: calendar.startOfDay(for: now))!
+            let fire = LocalReminderTime.on(now, minutes: minutes, calendar: calendar)
             if now >= fire { return DailyBriefSettings.lastFixedKey }
         }
         return nil

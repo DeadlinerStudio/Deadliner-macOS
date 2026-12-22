@@ -38,6 +38,7 @@ struct TaskDraft: Equatable {
 }
 
 enum TaskCommandError: LocalizedError, Equatable {
+    case changedDuringShare
     case notFound
     case invalidTransition
     case focusTimerRunning
@@ -46,6 +47,7 @@ enum TaskCommandError: LocalizedError, Equatable {
 
     var errorDescription: String? {
         switch self {
+        case .changedDuringShare: String(localized: "任务已更新，请重新复制分享链接。")
         case .notFound: String(localized: "任务不存在，可能已在其他设备上删除")
         case .invalidTransition: String(localized: "当前状态下不能执行这个操作")
         case .focusTimerRunning: String(localized: "这个任务正在专注计时，请先结束计时")
@@ -63,6 +65,53 @@ struct TimerConflict: Identifiable {
     let isHabit: Bool
     let action: TaskAction?
     let delete: Bool
+    private let session: String?
+    private let task: Task_?
+    private let habit: Habit_?
+    private let records: [HabitRecord]
+    private let focusIDs: Set<String>
+
+    @MainActor
+    init(targetId: String, title: String, isHabit: Bool, action: TaskAction?, delete: Bool,
+         database: DeadlinerDatabase, writes: CoreWriteScope) {
+        self.targetId = targetId
+        self.title = title
+        self.isHabit = isHabit
+        self.action = action
+        self.delete = delete
+        session = writes.activeTimer?.session_uid
+        task = isHabit ? nil : database.tasks.find(uid: targetId)
+        habit = isHabit ? database.habits.find(uid: targetId) : nil
+        records = isHabit && delete ? database.habits.records(habitUid: targetId) : []
+        focusIDs = delete ? Self.history(database, id: targetId, isHabit: isHabit) : []
+    }
+
+    /// The bridge checks the session again inside Core. Also recheck the user's original selection
+    /// so confirmation cannot authorize ending a replacement timer or removing newly edited data.
+    @MainActor
+    func isCurrent(database: DeadlinerDatabase, writes: CoreWriteScope, runningID: String?) -> Bool {
+        guard let session, session == runningID else { return false }
+        return writes.perform {
+            guard let active = writes.activeTimer, active.session_uid == session,
+                  (isHabit ? active.habit_uid : active.task_uid) == targetId else { return false }
+            if delete && focusIDs != Self.history(database, id: targetId, isHabit: isHabit) { return false }
+            if isHabit {
+                return habit != nil && habit == database.habits.find(uid: targetId) &&
+                    (!delete || records == database.habits.records(habitUid: targetId))
+            }
+            return task != nil && task == database.tasks.find(uid: targetId)
+        }
+    }
+
+    static func history(_ database: DeadlinerDatabase, id: String, isHabit: Bool) -> Set<String> {
+        Set(database.focusSessions.list().compactMap { session in
+            guard !session.isDeleted else { return nil }
+            if let target = session.target {
+                return (target.kind.name == "HABIT") == isHabit && target.uid == id ? session.uid : nil
+            }
+            return !isHabit && session.taskUid == id ? session.uid : nil
+        })
+    }
 }
 
 /// 任务的写入命令。所有规则都由 Core 决定：
@@ -71,14 +120,16 @@ struct TimerConflict: Identifiable {
 @MainActor
 final class TaskCommands {
     private let database: DeadlinerDatabase
+    let writes: CoreWriteScope
     private let didChange: () -> Void
     /// 任务正在专注计时时由界面接手（确认后先结束计时再执行）；没有设置时报错。
     var onTimerConflict: ((TimerConflict) -> Void)?
     /// 进行中的任务被勾选完成后调用（完成动画）。取消完成、放弃等不调用。
     var onCompleted: ((String) -> Void)?
 
-    init(database: DeadlinerDatabase, didChange: @escaping () -> Void) {
+    init(database: DeadlinerDatabase, writes: CoreWriteScope = CoreWriteScope(), didChange: @escaping () -> Void) {
         self.database = database
+        self.writes = writes
         self.didChange = didChange
     }
 
@@ -112,6 +163,10 @@ final class TaskCommands {
     /// 新建或保存任务，返回任务 uid。
     @discardableResult
     func save(_ draft: TaskDraft) throws -> String {
+        try writes.checked { [self] in try persist(draft) }
+    }
+
+    private func persist(_ draft: TaskDraft) throws -> String {
         guard draft.isValid else { throw TaskCommandError.emptyTitle }
         let now = CoreClock.now()
         let title = draft.title.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -135,7 +190,7 @@ final class TaskCommands {
                 subtasks: mergedSubtasks(existing: existing.subtasks, draft: draft.subtasks, baseline: base?.subtasks, taskUid: uid, now: now)
             )
             try check(database.tasks.update(task: updated).outcome)
-            didChange()
+            writes.afterWrite(didChange)
             return uid
         }
 
@@ -148,7 +203,7 @@ final class TaskCommands {
             subtasks: mergedSubtasks(existing: [], draft: draft.subtasks, baseline: nil, taskUid: uid, now: now)
         )
         database.tasks.create(task: task)
-        didChange()
+        writes.afterWrite(didChange)
         return uid
     }
 
@@ -175,17 +230,18 @@ final class TaskCommands {
             let outcome = database.tasks.applyAction(uid: uid, action: TaskAction.markArchive, occurredAt: CoreClock.now()).outcome
             if outcome.name == "APPLIED" { archived += 1 }
         }
-        if archived > 0 { didChange() }
+        if archived > 0 { writes.afterWrite(didChange) }
         return archived
     }
 
     /// 延期：Core 规定 1～168 小时或 1～7 天。
     func postpone(_ uid: String, amount: Int, inHours: Bool) throws {
-        let delay = TaskDeadlineDelay(amount: Int32(amount), unit: inHours ? TaskDeadlineUnit.hours : TaskDeadlineUnit.days)
+        guard let value = Int32(exactly: amount) else { throw TaskCommandError.invalidTransition }
+        let delay = TaskDeadlineDelay(amount: value, unit: inHours ? TaskDeadlineUnit.hours : TaskDeadlineUnit.days)
         guard delay.isValid else { throw TaskCommandError.invalidTransition }
         let result = database.tasks.postpone(taskUid: uid, delay: delay, occurredAt: CoreClock.now())
         switch result.outcome.name {
-        case "APPLIED": didChange()
+        case "APPLIED": writes.afterWrite(didChange)
         case "NOT_FOUND": throw TaskCommandError.notFound
         case "INVALID_DEADLINE": throw TaskCommandError.noDeadline
         default: throw TaskCommandError.invalidTransition
@@ -198,21 +254,35 @@ final class TaskCommands {
         try save(draft)
     }
 
-    /// 生成任务的分享链接（与安卓相同的格式），复制到剪贴板。
-    @discardableResult
-    func copyShareLink(_ uid: String) throws -> String {
-        guard let draft = draft(for: uid) else { throw TaskCommandError.notFound }
-        let link = try TaskShareLink.encode(draft)
-        TaskShareLink.copy(link)
-        TaskShareLink.lastCopied = link
+    /// 只在主线程读取 Core，压缩和封装在后台执行。复制前核对任务是否在等待时被修改。
+    func shareLink(_ uid: String, format: TaskShareLink.Format) async throws -> String {
+        try _Concurrency.Task.checkCancellation()
+        guard let snapshot = draft(for: uid) else { throw TaskCommandError.notFound }
+        let link = try await _Concurrency.Task.detached(priority: .userInitiated) {
+            try TaskShareLink.encode(snapshot, format: format)
+        }.value
+        try _Concurrency.Task.checkCancellation()
+        guard let current = draft(for: uid) else { throw TaskCommandError.notFound }
+        guard current == snapshot else { throw TaskCommandError.changedDuringShare }
         return link
     }
 
+    /// 归档删除确认可能停留到另一端已经取消归档之后。
+    func deleteArchived(_ uid: String) throws {
+        try writes.checked { [self] in
+            guard let task = database.tasks.find(uid: uid), !task.isDeleted,
+                  TaskStateMachine.shared.isVisibleInArchive(state: task.state) else { throw TaskCommandError.invalidTransition }
+            try delete(uid)
+        }
+    }
+
     func delete(_ uid: String) throws {
-        let outcome = database.tasks.delete(uid: uid, updatedAt: CoreClock.now()).outcome
-        if handledTimerConflict(outcome, uid: uid, action: nil, delete: true) { return }
-        try check(outcome)
-        didChange()
+        try writes.checked { [self] in
+            let outcome = database.tasks.delete(uid: uid, updatedAt: CoreClock.now()).outcome
+            if handledTimerConflict(outcome, uid: uid, action: nil, delete: true) { return }
+            try check(outcome)
+            writes.afterWrite(didChange)
+        }
     }
 
     /// Core 的状态机是否允许这个操作（用于决定菜单项是否可用）。
@@ -228,14 +298,15 @@ final class TaskCommands {
         let outcome = database.tasks.applyAction(uid: uid, action: action, occurredAt: CoreClock.now()).outcome
         if handledTimerConflict(outcome, uid: uid, action: action, delete: false) { return false }
         try check(outcome)
-        didChange()
+        writes.afterWrite(didChange)
         return true
     }
 
     private func handledTimerConflict(_ outcome: TaskActionOutcome, uid: String, action: TaskAction?, delete: Bool) -> Bool {
         guard outcome.name == "TIMER_REQUIRES_RESOLUTION", let onTimerConflict else { return false }
         let title = database.tasks.find(uid: uid)?.title ?? ""
-        onTimerConflict(TimerConflict(targetId: uid, title: title, isHabit: false, action: action, delete: delete))
+        onTimerConflict(TimerConflict(targetId: uid, title: title, isHabit: false, action: action, delete: delete,
+                                      database: database, writes: writes))
         return true
     }
 
@@ -252,9 +323,9 @@ final class TaskCommands {
     ///
     /// 有 `baseline`（打开编辑时的子任务）时按三方合并：
     /// - 用户删掉的（打开时有、草稿里没有）才标记删除；打开之后在别处新增的保留，排在后面；
-    /// - 用户没改的子任务沿用数据库里的当前内容与完成状态（例如手机上刚勾选完成）；
+    /// - 文字与勾选状态分开合并。没有在本机调整顺序时，沿用远端顺序；
     /// - 别处删掉、而用户没改过的，保持删除。
-    /// 没有 `baseline` 时以草稿为准（草稿里没有的都标记删除）。顺序以草稿为准，sortOrder 依次编号。
+    /// 新任务的顺序以草稿为准，sortOrder 依次编号。
     private func mergedSubtasks(existing: [TaskSubtask], draft: [TaskDraft.Subtask], baseline: [TaskDraft.Subtask]?,
                                 taskUid: String, now: String) -> [TaskSubtask] {
         let byId = Dictionary(existing.map { ($0.uid, $0) }, uniquingKeysWith: { first, _ in first })
@@ -267,22 +338,33 @@ final class TaskCommands {
                                       createdAt: createdAt, updatedAt: changed ? now : (old?.updatedAt ?? now), isDeleted: false))
             order += 1
         }
-        for item in draft {
+        let current = existing.sorted { $0.sortOrder < $1.sortOrder }
+        var items = draft
+        if let baseline, baseline.map(\.id) == draft.map(\.id) {
+            // 远端在编辑器打开后可能既改顺序又插入子任务，按数据库中的位置保留这两类变化。
+            let mine = Dictionary(draft.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            items = current.compactMap { old in
+                if let edited = mine[old.uid] { return edited }
+                guard !old.isDeleted else { return nil }
+                return .init(id: old.uid, content: old.content, isCompleted: old.isCompleted)
+            }
+            items += draft.filter { byId[$0.id] == nil }
+        }
+        var seen = Set<String>()
+        for item in items where seen.insert(item.id).inserted {
             let content = item.content.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !content.isEmpty else { continue }
             let old = byId[item.id]
-            let untouched = original?[item.id] == item
-            if untouched {
-                // 用户没动过：保留数据库里的当前状态。打开时有、现在没有（Core 读取时不返回已删除的子任务）
-                // 或已标记删除，说明在别处删掉了，保持删除。
-                guard let old, !old.isDeleted else { continue }
-                append(old.uid, content: old.content, isCompleted: old.isCompleted, createdAt: old.createdAt, old: old)
-            } else {
-                append(item.id, content: content, isCompleted: item.isCompleted, createdAt: old?.createdAt ?? now, old: old)
-            }
+            let initial = original?[item.id]
+            if let initial, item == initial, old == nil || old?.isDeleted == true { continue }
+            let useCurrentText = initial?.content == item.content && old?.isDeleted == false
+            let useCurrentCheck = initial?.isCompleted == item.isCompleted && old?.isDeleted == false
+            append(item.id, content: useCurrentText ? (old?.content ?? content) : content,
+                   isCompleted: useCurrentCheck ? (old?.isCompleted ?? item.isCompleted) : item.isCompleted,
+                   createdAt: old?.createdAt ?? now, old: old)
         }
         let kept = Set(result.map(\.uid))
-        for old in existing.sorted(by: { $0.sortOrder < $1.sortOrder }) where !old.isDeleted && !kept.contains(old.uid) {
+        for old in current where !old.isDeleted && !kept.contains(old.uid) {
             let addedElsewhere = original != nil && original?[old.uid] == nil
             if addedElsewhere {
                 append(old.uid, content: old.content, isCompleted: old.isCompleted, createdAt: old.createdAt, old: old)

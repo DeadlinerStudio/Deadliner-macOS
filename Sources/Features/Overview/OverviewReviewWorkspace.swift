@@ -41,64 +41,40 @@ struct MonthlyInsightContent: View {
 struct MonthlyInsightSettingsView: View {
     let onSave: () -> Void
     @Environment(\.dismiss) private var dismiss
-    @State private var url = UserDefaults.standard.string(forKey: "overview.ai.url") ?? ""
-    @State private var model = UserDefaults.standard.string(forKey: "overview.ai.model") ?? ""
+    @State private var api = AIServiceForm()
     @State private var enabled = UserDefaults.standard.bool(forKey: "overview.ai.enabled")
-    @State private var key = ""
-    @State private var error: String?
-    @State private var probeResult: String?
-    @State private var probing = false
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             Text("月度洞察配置").font(.title2.bold())
             Form {
                 Toggle("启用月度洞察", isOn: $enabled)
-                TextField("服务地址（含 /v1）", text: $url)
-                TextField("模型", text: $model)
-                SecureField("API Key", text: $key)
+                Group {
+                    TextField("服务地址（含 /v1）", text: $api.url)
+                    TextField("模型", text: $api.model)
+                    SecureField("API Key", text: $api.key)
+                }
+                .disabled(!enabled)
             }
+            Text("与 Lifi 对话共用服务配置。停用月度洞察不会更改对话配置。")
+                .font(.caption).foregroundStyle(.secondary)
             Text("使用兼容 Chat Completions 的服务。启用后会向该服务发送月度指标和最多 50 个已完成任务标题，生成结果按月保存在本机；密钥保存在钥匙串。")
                 .font(.caption).foregroundStyle(.secondary)
-            if let error { Text(error).foregroundStyle(.red) }
-            if let probeResult {
-                Text(probeResult).font(.caption).textSelection(.enabled)
-                    .foregroundStyle(probeResult.hasPrefix(String(localized: "连接正常")) ? Color.green : Color.red)
+            if let message = api.message {
+                Text(message).font(.caption).textSelection(.enabled).foregroundStyle(api.success ? Color.green : Color.red)
             }
             HStack {
                 Button("取消") { dismiss() }
                 Spacer()
-                Button(probing ? "测试中…" : "测试连接") {
-                    probing = true
-                    probeResult = nil
-                    let (url, model, key) = (url, model, key)
-                    _Concurrency.Task {
-                        let result = await MonthlyInsightSettings.probe(url: url, model: model, key: key)
-                        probeResult = result
-                        probing = false
-                    }
-                }
-                .disabled(probing || url.isEmpty || model.isEmpty || key.isEmpty)
-                Button("保存", action: save).buttonStyle(.borderedProminent)
-            }
-        }.padding(24).frame(width: 480)
-            .onAppear { key = MonthlyInsightSettings.keychain.password(url: url, username: "api") ?? "" }
-    }
-    private func save() {
-        let address = url.trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-        if enabled {
-            guard let parsed = URL(string: address), parsed.scheme == "https", parsed.host != nil,
-                  parsed.user == nil, parsed.password == nil,
-                  !model.trimmingCharacters(in: .whitespaces).isEmpty, !key.isEmpty else {
-                error = String(localized: "请填写 HTTPS 服务地址、模型和 API Key"); return
-            }
-            guard MonthlyInsightSettings.keychain.setPassword(key, url: address, username: "api") else {
-                error = String(localized: "钥匙串保存失败"); return
+                Button(api.probing ? "测试中…" : "测试连接") { api.probe() }
+                    .disabled(!enabled || !api.canProbe)
+                AIServiceSaveButton(api: api, monthlyEnabled: enabled) { onSave(); dismiss() }
+                .buttonStyle(.borderedProminent)
             }
         }
-        UserDefaults.standard.set(address, forKey: "overview.ai.url")
-        UserDefaults.standard.set(model.trimmingCharacters(in: .whitespaces), forKey: "overview.ai.model")
-        UserDefaults.standard.set(enabled, forKey: "overview.ai.enabled")
-        onSave(); dismiss()
+        .padding(24).frame(width: 480)
+        .onAppear { api.open() }
+        .onChange(of: enabled) { api.invalidate() }
+        .onDisappear { api.invalidate() }
     }
 }
 

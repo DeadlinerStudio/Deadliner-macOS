@@ -11,18 +11,21 @@ struct LifiSettingsSection: View {
     @AppStorage(LifiSettings.autoApproveReadKey) private var autoApproveRead = false
     @AppStorage(LifiSettings.silentAddKey) private var silentAdd = false
     @AppStorage(LifiSettings.hideThinkingKey) private var hideThinking = false
-    @State private var url = UserDefaults.standard.string(forKey: LifiSettings.urlKey) ?? ""
-    @State private var model = UserDefaults.standard.string(forKey: LifiSettings.modelKey) ?? ""
-    @State private var key = ""
-    @State private var message: String?
-    @State private var probing = false
+    @State private var api = AIServiceForm()
     @State private var managingMemory = false
     @State private var customPrompt = UserDefaults.standard.string(forKey: LifiSettings.customPromptKey) ?? ""
     @State private var promptSaved = false
 
     var body: some View {
         Group { content }
-            .onAppear { key = LifiSettings.apiKey(url: url) ?? "" }
+            .onAppear { api.open() }
+            .onDisappear { api.invalidate() }
+            .onChange(of: enabled) {
+                if !enabled {
+                    api.invalidate()
+                    NotificationCenter.default.post(name: LifiSettings.configurationChanged, object: UserDefaults.standard)
+                }
+            }
             .sheet(isPresented: $managingMemory) {
                 if let database { LifiMemorySheet(database: database) { managingMemory = false }.deadlinerTheme() }
             }
@@ -41,18 +44,18 @@ struct LifiSettingsSection: View {
                 Text("启用后可以在 Lifi 对话窗口（⌘L）中让 AI 安排任务、建立习惯、回答关于任务的问题，并在快速添加中使用 AI 识别。只会连接下面填写的服务。")
             }
             Section {
-                TextField("服务地址（含 /v1）", text: $url, prompt: Text("https://api.deepseek.com/v1"))
-                TextField("模型 ID", text: $model, prompt: Text("deepseek-chat"))
-                SecureField("API Key", text: $key)
+                TextField("服务地址（含 /v1）", text: $api.url, prompt: Text("https://api.deepseek.com/v1"))
+                TextField("模型 ID", text: $api.model, prompt: Text("deepseek-chat"))
+                SecureField("API Key", text: $api.key)
                 HStack {
-                    if let message {
+                    if let message = api.message {
                         Text(message).font(.caption).textSelection(.enabled)
-                            .foregroundStyle(message.hasPrefix(String(localized: "连接正常")) || message.hasPrefix(String(localized: "已保存")) ? Color.green : Color.red)
+                            .foregroundStyle(api.success ? Color.green : Color.red)
                     }
                     Spacer()
-                    Button(probing ? "测试中…" : "测试连接") { probe() }
-                        .disabled(probing || url.isEmpty || model.isEmpty || key.isEmpty)
-                    Button("保存", action: save)
+                    Button(api.probing ? "测试中…" : "测试连接") { api.probe() }
+                        .disabled(!api.canProbe)
+                    AIServiceSaveButton(api: api, onSave: onChange)
                 }
             } header: {
                 Text("API 配置（BYOK）")
@@ -100,32 +103,38 @@ struct LifiSettingsSection: View {
             }
         }
     }
+}
 
-    private func probe() {
-        probing = true
-        message = nil
-        let (url, model, key) = (url, model, key)
-        _Concurrency.Task {
-            message = await MonthlyInsightSettings.probe(url: url, model: model, key: key)
-            probing = false
+/// Both settings windows write to the same provider. Confirm the change and its data use in either window.
+struct AIServiceSaveButton: View {
+    let api: AIServiceForm
+    var monthlyEnabled: Bool?
+    var onSave: () -> Void
+    @State private var confirming = false
+
+    var body: some View {
+        Button("保存") {
+            if monthlyEnabled != false && api.changesProvider && api.canProbe {
+                confirming = true
+            } else if monthlyEnabled == false || !api.probing {
+                save()
+            }
+        }
+        .disabled(monthlyEnabled != false && api.probing)
+        .confirmationDialog("保存新的 AI 配置？", isPresented: $confirming, titleVisibility: .visible) {
+            Button("保存并开始新对话") { save() }
+            Button("取消", role: .cancel) {}
+        } message: {
+            let destination = AIServiceForm.address(api.url) ?? ""
+            let disclosure = String(localized: "将开始新对话，关闭自动读取和静默添加。旧对话会保留在本机。下次聊天会把已保存的用户画像和碎片记忆发送给新服务，可先到记忆管理检查。")
+            let monthly = monthlyEnabled == true
+                ? String(localized: "月度洞察将使用新服务。")
+                : String(localized: "月度洞察将关闭，可在概览中重新启用。")
+            Text(verbatim: [destination, disclosure, monthly].joined(separator: "\n\n"))
         }
     }
 
     private func save() {
-        let address = url.trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-        guard let parsed = URL(string: address), parsed.scheme == "https", parsed.host != nil, parsed.user == nil, parsed.password == nil,
-              !model.trimmingCharacters(in: .whitespaces).isEmpty, !key.isEmpty else {
-            message = String(localized: "请填写 HTTPS 服务地址、模型和 API Key")
-            return
-        }
-        guard MonthlyInsightSettings.keychain.setPassword(key, url: address, username: "api") else {
-            message = String(localized: "钥匙串保存失败")
-            return
-        }
-        UserDefaults.standard.set(address, forKey: LifiSettings.urlKey)
-        UserDefaults.standard.set(model.trimmingCharacters(in: .whitespaces), forKey: LifiSettings.modelKey)
-        url = address
-        message = String(localized: "已保存")
-        onChange()
+        if api.save(monthlyEnabled: monthlyEnabled) { onSave() }
     }
 }

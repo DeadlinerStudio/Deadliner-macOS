@@ -37,14 +37,16 @@ struct ArchiveView: View {
         .confirmationDialog("确定要删除「\(pendingDeleteTask?.title ?? "")」吗？", isPresented: Binding(
             get: { pendingDeleteTask != nil }, set: { if !$0 { pendingDeleteTask = nil } }
         ), presenting: pendingDeleteTask) { task in
-            Button("删除", role: .destructive) { run { try commands.delete(task.id) } }
+            Button("删除", role: .destructive) { run { try commands.deleteArchived(task.id) } }
         } message: { _ in
             Text("启用同步后，删除也会同步到手机。")
         }
         .confirmationDialog("确定要删除习惯「\(pendingDeleteHabit?.name ?? "")」吗？", isPresented: Binding(
             get: { pendingDeleteHabit != nil }, set: { if !$0 { pendingDeleteHabit = nil } }
         ), presenting: pendingDeleteHabit) { habit in
-            Button("删除", role: .destructive) { store.deleteHabit(habit.id) }
+            Button("删除", role: .destructive) {
+                if !store.deleteHabit(habit.id) { errorMessage = TaskCommandError.invalidTransition.localizedDescription }
+            }
         } message: { _ in
             Text("打卡记录会一并删除。启用同步后，删除也会同步到手机。")
         }
@@ -90,7 +92,7 @@ struct ArchiveContent: View {
                                     TaskCard(task: task, category: task.categoryId.flatMap { categories[$0] }, now: Date())
                                         .opacity(0.72)
                                         .contentShape(RoundedRectangle(cornerRadius: MiuixRadius.card))
-                                        .onTapGesture { onTapTask?(task) }
+                                        .modifier(CardActivation(title: task.title, open: onTapTask.map { show in { show(task) } }))
                                         .help("点击取消归档或删除")
                                 }
                             }

@@ -36,10 +36,12 @@ final class ArchiveStore {
     }
 
     @ObservationIgnored private let database: DeadlinerDatabase
+    let writes: CoreWriteScope
     @ObservationIgnored private let didChange: () -> Void
 
-    init(database: DeadlinerDatabase, didChange: @escaping () -> Void = {}) {
+    init(database: DeadlinerDatabase, writes: CoreWriteScope = CoreWriteScope(), didChange: @escaping () -> Void = {}) {
         self.database = database
+        self.writes = writes
         self.didChange = didChange
     }
 
@@ -65,13 +67,28 @@ final class ArchiveStore {
 
     /// 恢复已归档的习惯（Core `applyStatusAction(RESTORE)`）。
     func restoreHabit(_ id: String) throws {
-        let outcome = database.habits.applyStatusAction(uid: id, action: HabitStatusAction.restore, occurredAt: CoreClock.now()).outcome
-        guard ["APPLIED", "NO_OP"].contains(outcome.name) else { throw TaskCommandError.invalidTransition }
+        try writes.checked { [self] in
+            guard isArchived(id) else { throw TaskCommandError.invalidTransition }
+            let outcome = database.habits.applyStatusAction(uid: id, action: HabitStatusAction.restore, occurredAt: CoreClock.now()).outcome
+            guard ["APPLIED", "NO_OP"].contains(outcome.name) else { throw TaskCommandError.invalidTransition }
+        }
         didChange()
     }
 
-    func deleteHabit(_ id: String) {
-        database.habits.delete(uid: id, updatedAt: CoreClock.now())
+    @discardableResult
+    func deleteHabit(_ id: String) -> Bool {
+        let deleted = writes.perform { [self] in
+            guard isArchived(id), writes.activeTimer?.habit_uid != id else { return false }
+            database.habits.delete(uid: id, updatedAt: CoreClock.now())
+            return true
+        }
+        guard deleted else { refresh(); return false }
         didChange()
+        return true
+    }
+
+    private func isArchived(_ id: String) -> Bool {
+        guard let habit = database.habits.find(uid: id) else { return false }
+        return !habit.isDeleted && habit.status == HabitStatus.archived
     }
 }

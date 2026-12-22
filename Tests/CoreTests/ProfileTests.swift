@@ -53,8 +53,8 @@ final class ProfileTests: XCTestCase {
     func testGreeting() {
         let calendar = Calendar.current
         func at(_ hour: Int) -> Date { calendar.date(from: DateComponents(year: 2026, month: 11, day: 2, hour: hour))! }
-        XCTAssertEqual(Sidebar.greeting(at(7)), "早上好")
-        XCTAssertEqual(Sidebar.greeting(at(15)), "下午好")
-        XCTAssertEqual(Sidebar.greeting(at(2)), "夜深了，早点休息")
+        XCTAssertEqual(Sidebar.greeting(at(7)), localizedExpectation("早上好", "Good morning"))
+        XCTAssertEqual(Sidebar.greeting(at(15)), localizedExpectation("下午好", "Good afternoon"))
+        XCTAssertEqual(Sidebar.greeting(at(2)), localizedExpectation("夜深了，早点休息", "It's late. Get some rest"))
     }
 }

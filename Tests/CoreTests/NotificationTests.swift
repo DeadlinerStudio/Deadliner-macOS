@@ -51,19 +51,19 @@ final class NotificationTests: XCTestCase {
         let shaped = NotificationShaping.apply(items, options: .init(daytime: true, daytimeMinutes: 9 * 60), now: now)
         XCTAssertEqual(shaped.count, 4)
         let merged = shaped.first { $0.id.hasPrefix("deadliner.group.TASK_DUE") }
-        XCTAssertEqual(merged?.title, "今天有 2 项任务截止")
-        XCTAssertEqual(merged?.body, "示例a、示例b")
+        XCTAssertEqual(merged?.title, localizedExpectation("今天有 2 项任务截止", "2 tasks are due today"))
+        XCTAssertEqual(merged?.body, localizedExpectation("示例a、示例b", "示例a, 示例b"))
         XCTAssertEqual(merged?.fireAt, at(13, 9, 0))
         let nearby = shaped.first { $0.kind == "TASK_NEARBY" }
         XCTAssertEqual(nearby?.fireAt, at(12, 9, 0))
-        XCTAssertEqual(nearby?.body, "明天 23:59 截止")
+        XCTAssertEqual(nearby?.body, localizedExpectation("明天 23:59 截止", "Due tomorrow at 23:59"))
         XCTAssertEqual(shaped.first { $0.ownerUid == "c" }?.fireAt, at(13, 15, 0))
         XCTAssertNil(shaped.first { $0.ownerUid == "d" })
         XCTAssertEqual(shaped.first { $0.kind == "HABIT_DUE" }?.fireAt, at(12, 0, 0))
 
         // 关闭后保持 Core 的时间，只合并同一时刻的提醒。
         let plain = NotificationShaping.apply(items, options: .init(daytime: false), now: now)
-        XCTAssertEqual(plain.first { $0.id.hasPrefix("deadliner.group.TASK_DUE") }?.title, "2 项任务已到截止时间")
+        XCTAssertEqual(plain.first { $0.id.hasPrefix("deadliner.group.TASK_DUE") }?.title, localizedExpectation("2 项任务已到截止时间", "2 tasks have reached their deadline"))
         XCTAssertEqual(plain.count, 5)
     }
 
@@ -86,7 +86,7 @@ final class NotificationTests: XCTestCase {
         XCTAssertEqual(kinds, ["TASK_NEARBY", "TASK_DUE"])
         let due = try XCTUnwrap(sink.items.first { $0.kind == "TASK_DUE" })
         XCTAssertEqual(due.title, "示例提醒")
-        XCTAssertEqual(due.body, "已到截止时间")
+        XCTAssertEqual(due.body, localizedExpectation("已到截止时间", "Deadline reached"))
         XCTAssertEqual(due.fireAt.timeIntervalSince1970, draft.dueAt!.timeIntervalSince1970, accuracy: 60)
         XCTAssertTrue(due.id.hasPrefix("deadliner."))
 

@@ -224,8 +224,8 @@ final class OverviewStore {
                            weekSeconds: Int(overview.thisWeek.totalDurationSeconds),
                            daily: points(overview.daily), monthly: points(overview.monthly),
                            rollingWeekly: points(overview.rollingWeekly))
-        let today = Calendar.current.startOfDay(for: Date())
-        focusLast30 = focusRange(DateRange(start: today.addingTimeInterval(-86400 * 29), end: today))
+        // 与界面「最近 30 天」共用日历日边界，跨越换时日也只取 30 个日期。
+        focusLast30 = focusRange(DateRange.fallback)
     }
 
     /// 某个日期范围的专注统计（起止都包含）。

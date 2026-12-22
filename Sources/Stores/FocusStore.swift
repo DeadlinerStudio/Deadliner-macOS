@@ -55,6 +55,12 @@ final class FocusStore {
         self.database = database
     }
 
+    func stop() {
+        let old = bridge
+        bridge = nil
+        old?.close()
+    }
+
     /// 调整一条专注记录的时长（Core 只允许改短）。`completion` 在主线程回调，失败时带说明。
     func adjust(_ id: String, seconds: Int, completion: @escaping (String?) -> Void) {
         mutate(id, seconds: KotlinLong(value: Int64(seconds)), completion: completion)
@@ -67,9 +73,11 @@ final class FocusStore {
 
     private func mutate(_ id: String, seconds: KotlinLong?, completion: @escaping (String?) -> Void) {
         if bridge == nil { bridge = IosOverviewStateBridge(database: database) }
-        bridge?.mutateFocusSession(sessionUid: id, durationSeconds: seconds) { [weak self] outcome, error in
+        guard let bridge else { return }
+        bridge.mutateFocusSession(sessionUid: id, durationSeconds: seconds) { [weak self, weak bridge] outcome, error in
             MainActor.assumeIsolated {
-                self?.refresh()
+                guard let self, let bridge, self.bridge === bridge else { return }
+                self.refresh()
                 switch outcome.name {
                 case "APPLIED", "NO_OP": completion(nil)
                 case "INVALID_DURATION": completion(String(localized: "时长只能改短，且不能为 0"))

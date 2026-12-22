@@ -19,12 +19,19 @@ struct SyncSettings: Equatable {
     private static let enabledKey = "sync.webdav.enabled"
     private static let intervalKey = "sync.backgroundInterval"
 
+    // 设为 true 后，即使退出或睡眠也必须重新预检；已有已启用的旧版配置继续沿用。
+    static let preflightKey = "sync.webdav.requiresPreflight"
+
+    static func validatedInterval(_ minutes: Int) -> Int {
+        intervalOptions.contains { $0.minutes == minutes } ? minutes : 15
+    }
+
     static func load(from defaults: UserDefaults = .standard) -> SyncSettings {
         SyncSettings(
             serverURL: defaults.string(forKey: urlKey) ?? "",
             username: defaults.string(forKey: userKey) ?? "",
             enabled: defaults.bool(forKey: enabledKey),
-            backgroundInterval: defaults.object(forKey: intervalKey) as? Int ?? 15
+            backgroundInterval: validatedInterval(defaults.object(forKey: intervalKey) as? Int ?? 15)
         )
     }
 
@@ -35,29 +42,62 @@ struct SyncSettings: Equatable {
         defaults.set(backgroundInterval, forKey: Self.intervalKey)
     }
 
-    /// 规范化后的服务器地址：去掉首尾空白，补上结尾的 `/`。
-    var normalizedURL: String {
+    /// 老版本的钥匙串键保留了原始协议名大小写。
+    var legacyCredentialURL: String {
         let trimmed = serverURL.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.hasSuffix("/") ? trimmed : trimmed + "/"
     }
 
-    /// 交给 Core 之前的检查：Core 的 WebDavSyncTransport 要求地址以 http(s):// 开头，否则直接抛异常。
-    var validationError: String? {
-        let trimmed = serverURL.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return String(localized: "请填写服务器地址") }
-        guard let url = URL(string: trimmed), let scheme = url.scheme?.lowercased(), ["http", "https"].contains(scheme), url.host != nil else {
+    /// Core 区分协议名大小写。路径可能区分大小写，且不能二次转义。
+    var normalizedURL: String {
+        let url = legacyCredentialURL
+        guard let colon = url.firstIndex(of: ":") else { return url }
+        return url[..<colon].lowercased() + url[colon...]
+    }
+
+    func sameAccount(as other: SyncSettings) -> Bool {
+        normalizedURL == other.normalizedURL && username == other.username
+    }
+
+    var addressError: String? {
+        let value = serverURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !value.isEmpty else { return String(localized: "请填写服务器地址") }
+        guard usesHTTPS || normalizedURL.hasPrefix("http://") else {
             return String(localized: "服务器地址需要以 https:// 开头")
         }
-        if username.trimmingCharacters(in: .whitespaces).isEmpty { return String(localized: "请填写用户名") }
+        guard !value.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains),
+              !value.contains("\\"),
+              let components = URLComponents(string: value),
+              let host = components.host, !host.isEmpty,
+              components.user == nil, components.password == nil,
+              components.query == nil, components.fragment == nil,
+              components.port.map({ (1...65535).contains($0) }) ?? true,
+              components.url != nil else {
+            return String(localized: "服务器地址格式不正确")
+        }
         return nil
     }
 
-    var usesHTTPS: Bool { serverURL.trimmingCharacters(in: .whitespaces).lowercased().hasPrefix("https://") }
+    var validationError: String? {
+        if let addressError { return addressError }
+        if username.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return String(localized: "请填写用户名") }
+        return nil
+    }
+
+    var usesHTTPS: Bool { normalizedURL.hasPrefix("https://") }
 }
 
 /// 钥匙串中的 WebDAV 应用密码（通用密码项，按服务器地址 + 用户名区分）。
 struct KeychainPasswordStore {
-    var service = "com.deadliner.macos.webdav"
+    var service = Bundle.main.bundleIdentifier == "com.deadliner.macos.testhost"
+        ? "com.deadliner.macos.testhost.webdav" : "com.deadliner.macos.webdav"
+
+    func password(for settings: SyncSettings) -> String? {
+        guard settings.validationError == nil else { return nil }
+        if let password = password(url: settings.normalizedURL, username: settings.username) { return password }
+        guard settings.legacyCredentialURL != settings.normalizedURL else { return nil }
+        return password(url: settings.legacyCredentialURL, username: settings.username)
+    }
 
     func password(url: String, username: String) -> String? {
         var query = baseQuery(url: url, username: username)

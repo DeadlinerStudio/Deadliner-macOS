@@ -94,8 +94,11 @@ final class FocusTimerStore {
         guard bridge == nil else { return }
         let bridge = IosFocusTimerStateBridge(database: database, alarmPort: alarm)
         self.bridge = bridge
-        bridge.start { [weak self] state in
-            MainActor.assumeIsolated { self?.apply(state) }
+        bridge.start { [weak self, weak bridge] state in
+            MainActor.assumeIsolated {
+                guard let self, let bridge, self.bridge === bridge else { return }
+                self.apply(state)
+            }
         }
     }
 
@@ -108,14 +111,19 @@ final class FocusTimerStore {
         while isBusy, Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
         ticker?.invalidate()
         ticker = nil
-        bridge?.close()
+        let old = bridge
         bridge = nil
+        old?.close()
     }
 
     // MARK: - 命令
 
     /// 开始专注任务；`minutes` 为 nil 时正计时。
     func startTask(_ taskId: String, minutes: Int?) {
+        guard minutes.map({ (1...180).contains($0) }) ?? true else {
+            errorMessage = Self.message(for: "INVALID_DURATION")
+            return
+        }
         command {
             if let minutes { $0.startCountdown(taskUid: taskId, plannedDurationSeconds: Int64(minutes * 60)) }
             else { $0.startStopwatch(taskUid: taskId) }
@@ -123,6 +131,10 @@ final class FocusTimerStore {
     }
 
     func startHabit(_ habitId: String, minutes: Int?) {
+        guard minutes.map({ (1...180).contains($0) }) ?? true else {
+            errorMessage = Self.message(for: "INVALID_DURATION")
+            return
+        }
         command {
             if let minutes { $0.startHabitCountdown(habitUid: habitId, plannedDurationSeconds: Int64(minutes * 60)) }
             else { $0.startHabitStopwatch(habitUid: habitId) }
@@ -138,6 +150,10 @@ final class FocusTimerStore {
     /// 结束习惯计时并打卡；计量习惯传入数量。
     func finishAndRecordHabit(amount: Int?) {
         guard let running, let habit = running.habit else { return }
+        guard amount.map({ $0 > 0 && Int32(exactly: $0) != nil }) ?? true else {
+            errorMessage = Self.message(for: "HABIT_INVALID_AMOUNT")
+            return
+        }
         command {
             $0.finishAndRecordHabit(sessionUid: running.sessionId, amount: amount.map { KotlinInt(int: Int32($0)) },
                                     expectedHabitUpdatedAt: habit.updatedAt)
@@ -165,9 +181,10 @@ final class FocusTimerStore {
     func resolveTaskChange(_ taskId: String, action: TaskAction?, delete: Bool, completion: @escaping (String?) -> Void) {
         guard let bridge, let running, running.targetId == taskId, !running.isHabit else { return completion(nil) }
         bridge.resolveConfirmedChange(targetUid: taskId, habit: false, delete: delete, taskAction: action,
-                                      sessionUid: running.sessionId) { [weak self] outcome in
+                                      sessionUid: running.sessionId) { [weak self, weak bridge] outcome in
             MainActor.assumeIsolated {
-                self?.didRecord()
+                guard let self, let bridge, self.bridge === bridge else { return }
+                self.didRecord()
                 completion(Self.message(for: outcome.name))
             }
         }
@@ -177,9 +194,10 @@ final class FocusTimerStore {
     func resolveHabitChange(_ habitId: String, delete: Bool, completion: @escaping (String?) -> Void) {
         guard let bridge, let running, running.targetId == habitId, running.isHabit else { return completion(nil) }
         bridge.resolveConfirmedChange(targetUid: habitId, habit: true, delete: delete, taskAction: nil,
-                                      sessionUid: running.sessionId) { [weak self] outcome in
+                                      sessionUid: running.sessionId) { [weak self, weak bridge] outcome in
             MainActor.assumeIsolated {
-                self?.didRecord()
+                guard let self, let bridge, self.bridge === bridge else { return }
+                self.didRecord()
                 completion(Self.message(for: outcome.name))
             }
         }

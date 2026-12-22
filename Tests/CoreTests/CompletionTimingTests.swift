@@ -60,15 +60,15 @@ final class CompletionTimingTests: XCTestCase {
         let now = date(9, 21)
         let ahead = task(start: date(10, 9), due: date(14, 12), done: date(9, 20))
         XCTAssertEqual(TaskStatus.indicator(ahead, now: now), .completedAhead)
-        XCTAssertEqual(TaskStatus.remainingText(ahead, now: now), "超前完成")
+        XCTAssertEqual(TaskStatus.remainingText(ahead, now: now), localizedExpectation("超前完成", "Ahead"))
         let early = task(due: date(12, 12), done: date(9, 20))
         XCTAssertEqual(TaskStatus.indicator(early, now: now), .completedEarly)
-        XCTAssertEqual(TaskStatus.remainingText(early, now: now), "提前 3 天完成")
+        XCTAssertEqual(TaskStatus.remainingText(early, now: now), localizedExpectation("提前 3 天完成", "Completed 3 days early"))
         // 按时、逾期完成仍是「已完成」的卡片颜色。
         let late = task(due: date(9, 12), done: date(9, 20))
         XCTAssertEqual(TaskStatus.indicator(late, now: now), .completed)
-        XCTAssertEqual(TaskStatus.remainingText(late, now: now), "逾期完成")
-        XCTAssertEqual(TaskStatus.remainingText(task(due: date(9, 23), done: date(9, 20)), now: now), "已完成")
+        XCTAssertEqual(TaskStatus.remainingText(late, now: now), localizedExpectation("逾期完成", "Late"))
+        XCTAssertEqual(TaskStatus.remainingText(task(due: date(9, 23), done: date(9, 20)), now: now), localizedExpectation("已完成", "Completed"))
     }
 
     func testNewKindsHaveCustomizableColors() {

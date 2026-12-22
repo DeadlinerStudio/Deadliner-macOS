@@ -1,7 +1,7 @@
 import EventKit
 import Foundation
 
-/// 与系统日历互通（与安卓「保存到日历」「从日历导入」相同）：只在用户点按时访问日历，不做自动同步，
+/// 保存、导入和请求授权由用户点按触发。获准后，「今天」页会按样式读取当天日程，不自动写回，
 /// 不改 Core（任务里不记录日历事件 ID，重复保存时按标题和时间判断）。
 @MainActor
 final class CalendarBridge {
@@ -24,6 +24,8 @@ final class CalendarBridge {
     }
 
     enum SaveResult: Equatable { case saved(calendar: String), duplicate(calendar: String) }
+
+    var hasReadAccess: Bool { EKEventStore.authorizationStatus(for: .event) == .fullAccess }
 
     func requestAccess() async throws {
         let granted = try await store.requestFullAccessToEvents()
@@ -95,21 +97,34 @@ final class CalendarBridge {
 
     /// 接下来 `days` 天内的事件（排除黑名单中的日历）。
     func upcomingEvents(days: Int, excluding: Set<String>, now: Date = Date()) -> [Event] {
+        guard hasReadAccess, days > 0 else { return [] }
         let calendars = store.calendars(for: .event).filter { !excluding.contains($0.calendarIdentifier) }
         guard !calendars.isEmpty else { return [] }
         let start = Foundation.Calendar.current.startOfDay(for: now)
-        let end = Foundation.Calendar.current.date(byAdding: .day, value: days, to: start)!
-        return store.events(matching: store.predicateForEvents(withStart: start, end: end, calendars: calendars))
-            .map { Event(id: $0.calendarItemIdentifier + "|" + ($0.startDate?.timeIntervalSince1970.description ?? ""),
-                         title: $0.title ?? "", start: $0.startDate, end: $0.endDate, isAllDay: $0.isAllDay,
-                         notes: $0.notes ?? "", calendarId: $0.calendar.calendarIdentifier, calendarTitle: $0.calendar.title) }
+        guard let end = Foundation.Calendar.current.date(byAdding: .day, value: days, to: start) else { return [] }
+        let events = store.events(matching: store.predicateForEvents(withStart: start, end: end, calendars: calendars))
+            .compactMap { item -> Event? in
+                guard let start = item.startDate, let end = item.endDate, end >= start,
+                      let calendar = item.calendar, !excluding.contains(calendar.calendarIdentifier) else { return nil }
+                return Event(id: item.calendarItemIdentifier + "|" + start.timeIntervalSince1970.description,
+                             title: item.title ?? "", start: start, end: end, isAllDay: item.isAllDay,
+                             notes: item.notes ?? "", calendarId: calendar.calendarIdentifier, calendarTitle: calendar.title)
+            }
             .sorted { $0.start < $1.start }
+        // EventKit can return cached rows after authorization or exclusions have changed.
+        return Self.visibleAfterQuery(events, hasReadAccess: hasReadAccess, excluded: Self.excluded())
+    }
+
+    nonisolated static func visibleAfterQuery(_ events: [Event], hasReadAccess: Bool, excluded: Set<String>) -> [Event] {
+        guard hasReadAccess else { return [] }
+        return events.filter { !excluded.contains($0.calendarId) }
     }
 
     /// 事件 → 新任务草稿：截止取事件结束时间；全天事件截止在最后一天的 23:59。
     nonisolated static func draft(from event: Event, calendar: Foundation.Calendar = .current) -> TaskDraft {
         var draft = TaskDraft()
-        draft.title = event.title.isEmpty ? String(localized: "日历事件") : event.title
+        let title = event.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        draft.title = title.isEmpty ? String(localized: "日历事件") : title
         draft.note = event.notes
         if event.isAllDay {
             let lastDay = calendar.date(byAdding: .second, value: -1, to: event.end) ?? event.end

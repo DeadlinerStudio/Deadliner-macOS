@@ -34,6 +34,18 @@ final class BackupTests: XCTestCase {
         Set(container.database.tasks.list().filter { !$0.isDeleted }.map(\.title))
     }
 
+    func testPlaintextExportIsPrivateOnCreationAndReplacement() throws {
+        let url = directory.appendingPathComponent("owner-only.json")
+        for title in ["first","second"] {
+            _ = try addTask(title)
+            try backup.export(to: url)
+            let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
+            XCTAssertEqual((attributes[.posixPermissions] as? NSNumber)?.intValue, 0o600)
+            XCTAssertTrue(try String(contentsOf: url, encoding: .utf8).contains(title))
+            try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: url.path)
+        }
+    }
+
     func testExportWritesCoreSnapshot() throws {
         _ = try addTask("示例导出")
         let url = directory.appendingPathComponent(LocalBackup.suggestedFileName())
@@ -42,7 +54,7 @@ final class BackupTests: XCTestCase {
         XCTAssertEqual(root["formatVersion"] as? Int, 1)
         let snapshot = try XCTUnwrap(root["snapshot"] as? [String: Any])
         XCTAssertEqual((snapshot["tasks"] as? [Any])?.count, 1)
-        XCTAssertTrue(url.lastPathComponent.hasPrefix("Deadliner-备份-"))
+        XCTAssertTrue(url.lastPathComponent.hasPrefix(localizedExpectation("Deadliner-备份-", "Deadliner-Backup-")))
     }
 
     func testImportReplacesDataAndKeepsSafetyCopy() throws {

@@ -41,6 +41,14 @@ final class SyncController {
         }
     }
 
+    /// The main settings page and the separate settings window can be open at once.
+    /// A URL alone cannot distinguish two 404s for the same account.
+    struct CreationConfirmation: Equatable, Identifiable {
+        let id = UUID()
+        let remoteFileURL: String
+    }
+
+    private(set) var pendingCreation: CreationConfirmation?
     private(set) var status: Status = .disabled
     private(set) var log: [LogEntry] = []
     private(set) var settings: SyncSettings
@@ -48,6 +56,7 @@ final class SyncController {
     private(set) var lastBackup: URL?
 
     @ObservationIgnored private let database: DeadlinerDatabase
+    @ObservationIgnored private let prepareForSync: @MainActor () -> Void
     @ObservationIgnored private let keychain: KeychainPasswordStore
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let didApplyRemoteChanges: () -> Void
@@ -67,14 +76,25 @@ final class SyncController {
     /// 每次开始或停止配置时 +1；后台读完钥匙串回来时，只有仍是最新一次才继续。
     @ObservationIgnored private var configurationGeneration = 0
 
+    @ObservationIgnored private var started = false
+    @ObservationIgnored private var stopped = false
+    @ObservationIgnored private var sleeping = false
+    @ObservationIgnored private var preflightTask: _Concurrency.Task<Void, Never>?
+    @ObservationIgnored private var deferredPreflight = false
+    @ObservationIgnored private var manualAfterBackup = false
+    @ObservationIgnored private var logAccount: SyncSettings?
+    @ObservationIgnored private var delivered = DeliveredOutcomes()
+
     /// 唤醒后等多久再同步。
     static let wakeGraceSeconds: TimeInterval = 30
     /// 后台遇到临时错误后多久重试一次（前台由 Core 负责重试）。
     static let transientRetrySeconds: TimeInterval = 60
 
     init(database: DeadlinerDatabase, keychain: KeychainPasswordStore = .init(), defaults: UserDefaults = .standard,
-         backupSession: URLSession = .shared, backupDirectory: @escaping () throws -> URL = RemoteBackup.defaultDirectory,
+         backupSession: URLSession = DAVSession.shared, backupDirectory: @escaping () throws -> URL = RemoteBackup.defaultDirectory,
+         prepareForSync: @escaping @MainActor () -> Void = {},
          didApplyRemoteChanges: @escaping () -> Void) {
+        self.prepareForSync = prepareForSync
         self.database = database
         self.keychain = keychain
         self.defaults = defaults
@@ -82,82 +102,164 @@ final class SyncController {
         self.backupDirectory = backupDirectory
         self.didApplyRemoteChanges = didApplyRemoteChanges
         settings = SyncSettings.load(from: defaults)
+        logAccount = settings
     }
 
-    var hasPassword: Bool {
-        keychain.password(url: settings.normalizedURL, username: settings.username) != nil
+    /// 表单会在用户编辑服务器或账号时重新读取。测试宿主不能读取正式钥匙串。
+    func storedPassword(for form: SyncSettings) async -> String? {
+        guard form.validationError == nil, !stopped else { return nil }
+        let store = keychain
+        return await _Concurrency.Task.detached(priority: .userInitiated) { store.password(for: form) }.value
     }
 
-    /// 启动时调用：已启用同步时按保存的设置开始自动同步。
+    /// 窗口重开会再次调用 start。不能因此绕过备份或 404 确认。
     func start() {
+        guard !started, !stopped else { return }
+        started = true
         startNetworkMonitor()
         observeSleep()
         restartBackgroundTimer()
-        if settings.enabled { applyConfiguration() }
+        if settings.enabled, status == .disabled { loadSavedAccount() }
     }
 
-    /// 保存设置。`password` 为 nil 表示保留钥匙串中已有的密码。
-    /// 启用同步时，先把云端同步文件备份到本机，备份成功后才开始同步。
+    /// 保存账号的同时标记待预检，成功备份或用户明确批准新建后才能清除标记。
+    /// 保留既有的“缺密码时保存表单，但不切换运行中的账号”语义。
     func save(_ newSettings: SyncSettings, password: String?) throws {
-        if newSettings.enabled, let error = newSettings.validationError { throw SyncError.invalid(error) }
+        guard !stopped else { throw SyncError.invalid(String(localized: "已停止")) }
+        var form = newSettings
+        form.backgroundInterval = settings.backgroundInterval
+        let hasAddress = !form.serverURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        if hasAddress, let error = form.addressError { throw SyncError.invalid(error) }
+        if form.enabled || password?.isEmpty == false, let error = form.validationError { throw SyncError.invalid(error) }
         if let password, !password.isEmpty {
-            guard keychain.setPassword(password, url: newSettings.normalizedURL, username: newSettings.username) else {
+            guard keychain.setPassword(password, url: form.normalizedURL, username: form.username) else {
                 throw SyncError.invalid(String(localized: "无法把密码保存到钥匙串"))
             }
         }
-        settings = newSettings
-        newSettings.save(to: defaults)
-        if newSettings.enabled {
-            guard let stored = keychain.password(url: newSettings.normalizedURL, username: newSettings.username) else {
-                throw SyncError.invalid(String(localized: "请填写应用密码"))
-            }
+        if form.enabled { defaults.set(true, forKey: SyncSettings.preflightKey) }
+        settings = form
+        form.save(to: defaults)
+        if !form.enabled {
+            defaults.removeObject(forKey: SyncSettings.preflightKey)
             disable()
-            status = .backingUp
-            let backup = RemoteBackup(settings: newSettings, password: stored, session: backupSession,
-                                      directory: (try? backupDirectory()) ?? FileManager.default.temporaryDirectory)
-            _Concurrency.Task {
-                do {
-                    switch try await backup.run() {
-                    case .saved(let file):
-                        lastBackup = file
-                        applyConfiguration()
-                    case .nothingToBackUp:
-                        // 不直接开始同步：Core 会在这个位置新建同步文件，而手机可能正用着另一个地址。
-                        status = .awaitingConfirmation
-                    }
-                } catch {
-                    status = .failed(error.localizedDescription)
-                }
+            selectAccount(form)
+            return
+        }
+        guard let stored = password.flatMap({ $0.isEmpty ? nil : $0 }) ?? keychain.password(for: form), !stored.isEmpty else {
+            // 一个旧账号的 404 对话框或备份不能授权新账号的写入。
+            if !configured { disable() }
+            throw SyncError.invalid(String(localized: "请填写应用密码"))
+        }
+        disable()
+        selectAccount(form)
+        beginBackup(for: form, password: stored)
+    }
+
+    private func selectAccount(_ form: SyncSettings) {
+        if logAccount?.sameAccount(as: form) != true {
+            lastBackup = nil
+            log = []
+        }
+        logAccount = form
+    }
+
+    private func isCurrent(_ form: SyncSettings, _ generation: Int) -> Bool {
+        !stopped && settings.enabled && settings.sameAccount(as: form) && configurationGeneration == generation
+    }
+
+    /// 重启后、手动重试和确认新建都要按当前账号重新取密码，避免在等待期间保存明文。
+    private func loadSavedAccount(approved: Bool = false) {
+        guard !stopped, settings.enabled else { return }
+        guard settings.validationError == nil else {
+            status = .failed(String(localized: "同步设置不完整"))
+            return
+        }
+        configurationGeneration += 1
+        let generation = configurationGeneration
+        let account = settings
+        let needsBackup = !approved && defaults.bool(forKey: SyncSettings.preflightKey)
+        status = needsBackup ? .backingUp : .idle
+        preflightTask?.cancel()
+        preflightTask = _Concurrency.Task { [weak self] in
+            guard let self else { return }
+            let secret = await storedPassword(for: account)
+            guard !_Concurrency.Task.isCancelled, isCurrent(account, generation) else { return }
+            guard let secret, !secret.isEmpty else {
+                status = .failed(String(localized: "同步设置不完整"))
+                return
             }
-        } else {
-            disable()
+            if needsBackup {
+                beginBackup(for: account, password: secret)
+            } else {
+                configureApproved(account, password: secret)
+            }
         }
     }
 
-    /// 用户确认云端确实还没有同步文件，由这台 Mac 新建。
-    func confirmCreatingRemoteFile() {
-        guard status == .awaitingConfirmation else { return }
-        applyConfiguration()
+    private func beginBackup(for account: SyncSettings, password: String) {
+        guard !sleeping, !inWakeGrace else {
+            deferredPreflight = true
+            status = .idle
+            return
+        }
+        guard !AppDelegate.isRunningTests || backupSession !== DAVSession.shared else {
+            status = .failed(String(localized: "测试运行中，不连接 WebDAV"))
+            return
+        }
+        let generation = configurationGeneration
+        status = .backingUp
+        let backup: RemoteBackup
+        do {
+            backup = RemoteBackup(settings: account, password: password, session: backupSession, directory: try backupDirectory())
+        } catch {
+            status = .failed(error.localizedDescription)
+            return
+        }
+        preflightTask = _Concurrency.Task { [weak self] in
+            do {
+                let result = try await backup.run()
+                guard let self, !_Concurrency.Task.isCancelled, self.isCurrent(account, generation) else { return }
+                switch result {
+                case .saved(let file):
+                    self.lastBackup = file
+                    self.configureApproved(account, password: password)
+                case .nothingToBackUp:
+                    self.pendingCreation = CreationConfirmation(remoteFileURL: self.remoteFileURL)
+                    self.status = .awaitingConfirmation
+                }
+            } catch {
+                guard let self, !_Concurrency.Task.isCancelled, self.isCurrent(account, generation) else { return }
+                self.status = .failed(error.localizedDescription)
+            }
+        }
     }
 
-    /// 用户选择先检查地址：关闭同步，不写云端。
-    func cancelPendingSync() {
-        guard status == .awaitingConfirmation else { return }
+    func confirmCreatingRemoteFile(_ confirmation: CreationConfirmation) {
+        guard !stopped, status == .awaitingConfirmation, pendingCreation == confirmation else { return }
+        pendingCreation = nil
+        loadSavedAccount(approved: true)
+    }
+
+    @discardableResult
+    func cancelPendingSync(_ confirmation: CreationConfirmation) -> Bool {
+        guard !stopped, status == .awaitingConfirmation, pendingCreation == confirmation else { return false }
         settings.enabled = false
         settings.save(to: defaults)
+        defaults.removeObject(forKey: SyncSettings.preflightKey)
         disable()
+        return true
     }
 
-    /// 云端同步文件的完整地址（用于提示）。
     var remoteFileURL: String { settings.normalizedURL + RemoteBackup.remotePath }
 
-    /// 立即同步（「立即同步」按钮、⌘R）。
     func syncNow() {
-        guard configured else { return }
-        status = .syncing
-        _ = database.startSync(trigger: SyncTrigger.manual) { @Sendable outcome in
-            let converted = Outcome(outcome)
-            DispatchQueue.main.async { MainActor.assumeIsolated { self.record(converted) } }
+        guard !stopped else { return }
+        if configured {
+            status = .syncing
+            _ = database.startSync(trigger: SyncTrigger.manual, onComplete: completionHandler())
+        } else if settings.enabled, case .failed = status {
+            manualAfterBackup = true
+            loadSavedAccount()
         }
     }
 
@@ -169,7 +271,8 @@ final class SyncController {
 
     /// 应用不在前台时的同步间隔（分钟，0 为关闭）。前台时由 Core 负责（改动后、每分钟）。
     func setBackgroundInterval(_ minutes: Int) {
-        settings.backgroundInterval = minutes
+        guard !stopped else { return }
+        settings.backgroundInterval = SyncSettings.validatedInterval(minutes)
         settings.save(to: defaults)
         restartBackgroundTimer()
     }
@@ -179,93 +282,107 @@ final class SyncController {
         backgroundTimer = nil
         let minutes = settings.backgroundInterval
         guard minutes > 0 else { return }
-        backgroundTimer = Timer.scheduledTimer(withTimeInterval: TimeInterval(minutes * 60), repeats: true) { [weak self] _ in
+        backgroundTimer = Timer.scheduledTimer(withTimeInterval: TimeInterval(minutes) * 60, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
-                guard let self, self.configured, !self.appActive, !self.inWakeGrace else { return }
+                guard let self, self.configured, !self.appActive, !self.sleeping, !self.inWakeGrace else { return }
                 self.startBackgroundSync()
             }
         }
     }
 
     func stop() {
+        guard !stopped else { return }
+        stopped = true
+        disable()
         sleepObservers.forEach { NSWorkspace.shared.notificationCenter.removeObserver($0) }
         sleepObservers = []
         wakeTask?.cancel()
-        retryTask?.cancel()
+        wakeTask = nil
         backgroundTimer?.invalidate()
         backgroundTimer = nil
         monitor?.cancel()
         monitor = nil
-        if configured { database.disableAutomaticSync() }
-        configured = false
     }
 
-    /// 测试使用：用任意 `SyncBlobTransport`（例如内存实现）代替 WebDAV。
+    /// 测试使用：用内存实现代替 WebDAV。
     func configureForTesting(transport: any SyncBlobTransport) {
+        guard !stopped else { return }
+        disable()
+        prepareForSync()
+        database.setSyncForeground(active: appActive)
+        database.setSyncNetworkAvailable(available: !sleeping && !inWakeGrace)
         database.configureAutomaticTransportSync(transport: transport, onComplete: completionHandler())
         configured = true
         status = .idle
-        database.setSyncNetworkAvailable(available: true)
-        database.setSyncForeground(active: true)
     }
 
     // MARK: - Private
 
-    private func applyConfiguration() {
-        // 单元测试与正式应用共用同一个 Bundle ID，会读到用户真实的同步设置与钥匙串密码。
-        // 测试中绝不连接 WebDAV（内存传输请用 configureForTesting）。
+    private func configureApproved(_ account: SyncSettings, password: String) {
+        guard !stopped, settings.enabled, settings.sameAccount(as: account), account.validationError == nil else { return }
+        defaults.removeObject(forKey: SyncSettings.preflightKey)
+        // 独立的测试宿主只允许注入的 URLProtocol 和内存传输，不创建真实 Core 网络连接。
         guard !AppDelegate.isRunningTests else {
             status = .failed(String(localized: "测试运行中，不连接 WebDAV"))
             return
         }
-        guard settings.validationError == nil else {
-            status = .failed(String(localized: "同步设置不完整"))
-            return
-        }
-        // 钥匙串读取放到后台：新构建的应用签名变了，系统会弹窗询问是否允许读取密码，
-        // 在主线程上等待会让窗口打不开、也无法退出，直到有人回应弹窗。
-        configurationGeneration += 1
-        let generation = configurationGeneration
-        status = .idle
-        let settings = settings
-        let keychain = keychain
-        _Concurrency.Task.detached(priority: .userInitiated) { [weak self] in
-            let password = keychain.password(url: settings.normalizedURL, username: settings.username)
-            await MainActor.run {
-                guard let self, self.configurationGeneration == generation, self.settings == settings else { return }
-                guard let password else {
-                    self.status = .failed(String(localized: "同步设置不完整"))
-                    return
-                }
-                self.configure(settings, password: password)
-            }
-        }
-    }
-
-    private func configure(_ settings: SyncSettings, password: String) {
         let configuration = WebDavTransportConfiguration(
-            baseUrl: settings.normalizedURL,
-            credentials: WebDavCredentials(username: settings.username, password: password),
+            baseUrl: account.normalizedURL,
+            credentials: WebDavCredentials(username: account.username, password: password),
             requestTimeoutMillis: 15_000
         )
+        prepareForSync()
+        database.setSyncForeground(active: appActive)
+        database.setSyncNetworkAvailable(available: !sleeping && !inWakeGrace && monitor?.currentPath.status != .unsatisfied)
         database.configureAutomaticWebDavSync(configuration: configuration, onComplete: completionHandler())
         configured = true
         status = .idle
-        database.setSyncNetworkAvailable(available: monitor?.currentPath.status != .unsatisfied)
-        database.setSyncForeground(active: true)
+        if manualAfterBackup && !appActive { syncNow() }
+        manualAfterBackup = false
     }
 
     private func disable() {
+        pendingCreation = nil
         configurationGeneration += 1
+        preflightTask?.cancel()
+        preflightTask = nil
+        deferredPreflight = false
+        manualAfterBackup = false
+        retryTask?.cancel()
+        retryTask = nil
+        transientFailures = 0
+        delivered = DeliveredOutcomes()
         if configured { database.disableAutomaticSync() }
         configured = false
         status = .disabled
     }
 
+    /// Core 先通知全局监听器，再把同一个结果交给所有等待者。
+    /// 仅按实例去重（不同轮次的相同内容仍须保留）。锁保护短队列，不保留任务内容。
+    private final class DeliveredOutcomes: @unchecked Sendable {
+        private let lock = NSLock()
+        private var recent: [WebDavChangeLogSyncOutcome] = []
+
+        func insert(_ outcome: WebDavChangeLogSyncOutcome) -> Bool {
+            lock.withLock {
+                if recent.contains(where: { $0 === outcome }) { return false }
+                recent.append(outcome)
+                if recent.count > 16 { recent.removeFirst() }
+                return true
+            }
+        }
+    }
+
     private func completionHandler() -> (WebDavChangeLogSyncOutcome) -> Void {
-        { @Sendable [weak self] outcome in
+        let generation = configurationGeneration
+        let delivered = delivered
+        return { @Sendable [weak self] outcome in
+            guard delivered.insert(outcome) else { return }
             let converted = Outcome(outcome)
-            DispatchQueue.main.async { MainActor.assumeIsolated { self?.record(converted) } }
+            DispatchQueue.main.async {
+                guard let self, self.configured, !self.stopped, self.configurationGeneration == generation else { return }
+                self.record(converted)
+            }
         }
     }
 
@@ -301,7 +418,7 @@ final class SyncController {
     private func scheduleTransientRetry() {
         retryTask?.cancel()
         let task = DispatchWorkItem { [weak self] in
-            guard let self, self.configured, !self.appActive, !self.inWakeGrace else { return }
+            guard let self, self.configured, !self.appActive, !self.sleeping, !self.inWakeGrace else { return }
             self.startBackgroundSync()
         }
         retryTask = task
@@ -321,17 +438,32 @@ final class SyncController {
     }
 
     func willSleep() {
+        guard !stopped else { return }
+        sleeping = true
         wakeTask?.cancel()
+        if status == .backingUp {
+            configurationGeneration += 1
+            preflightTask?.cancel()
+            deferredPreflight = true
+            status = .idle
+        }
         retryTask?.cancel()
         if configured { database.setSyncNetworkAvailable(available: false) }
     }
 
     func didWake(grace: TimeInterval = SyncController.wakeGraceSeconds) {
+        guard !stopped else { return }
+        sleeping = false
         wakeGraceUntil = Date().addingTimeInterval(grace)
         wakeTask?.cancel()
         let task = DispatchWorkItem { [weak self] in
-            guard let self else { return }
+            guard let self, !self.stopped, !self.sleeping else { return }
             self.wakeGraceUntil = nil
+            if self.deferredPreflight {
+                self.deferredPreflight = false
+                self.loadSavedAccount()
+                return
+            }
             guard self.configured else { return }
             // 恢复网络状态：前台时 Core 会立即同步一次；后台时补上等待期内跳过的那次。
             self.database.setSyncNetworkAvailable(available: self.monitor?.currentPath.status != .unsatisfied)
@@ -360,7 +492,7 @@ final class SyncController {
             let available = path.status == .satisfied
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
-                    guard let self, self.configured, !self.inWakeGrace else { return }
+                    guard let self, self.configured, !self.sleeping, !self.inWakeGrace else { return }
                     self.database.setSyncNetworkAvailable(available: available)
                 }
             }

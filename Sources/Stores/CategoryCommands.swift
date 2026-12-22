@@ -47,7 +47,7 @@ final class CategoryCommands {
         let nextSortOrder = (existing.map { Int($0.sortOrder) }.max() ?? 0) + 10
         let request = CategoryMutationRequest(uid: nil, name: name, iconKey: iconKey, colorHex: colorHex)
         let category = CategoryMutation.shared.create(
-            request: request, uid: PlatformIdentity.shared.doNewId(), sortOrder: Int32(nextSortOrder), now: CoreClock.now()
+            request: request, uid: PlatformIdentity.shared.doNewId(), sortOrder: Int32(clamping: nextSortOrder), now: CoreClock.now()
         )
         database.categories.create(category: category)
         didChange()
@@ -63,7 +63,7 @@ final class CategoryCommands {
     }
 
     func delete(id: String) throws {
-        guard database.categories.find(uid: id) != nil else { throw CategoryCommandError.notFound }
+        guard database.categories.find(uid: id)?.isDeleted == false else { throw CategoryCommandError.notFound }
         database.categories.softDelete(uid: id, updatedAt: CoreClock.now())
         didChange()
     }

@@ -129,7 +129,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// 作为单元测试的宿主运行时为 true。此时不打开正式数据库、不启动同步，
     /// 避免测试读到用户的同步设置而连接真实的 WebDAV。
-    static var isRunningTests: Bool { ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil }
+    static var isRunningTests: Bool {
+        Bundle.main.bundleIdentifier == "com.deadliner.macos.testhost" ||
+        ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+    }
 
     override init() {
         super.init()

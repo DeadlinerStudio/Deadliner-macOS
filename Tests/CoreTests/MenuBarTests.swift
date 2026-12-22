@@ -30,7 +30,7 @@ final class MenuBarSummaryTests: XCTestCase {
         XCTAssertEqual(summary.next?.id, "later-today")
         XCTAssertEqual(summary.value(for: .habits, now: now), "1/3")
         XCTAssertEqual(summary.value(for: .focus, now: now), "1h20")
-        XCTAssertEqual(summary.value(for: .next, now: now), "5小时")
+        XCTAssertEqual(summary.value(for: .next, now: now), localizedExpectation("5小时", "5h"))
     }
 
     /// 面板数据格与「即将到期」范围。测试日期 2027-01-15 是周五：周日仍在本周，下周二不在。

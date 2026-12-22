@@ -24,8 +24,7 @@ xcodebuild -project DeadlinerMac.xcodeproj -scheme DeadlinerMac -destination 'pl
   test -testLanguage zh-Hans -testRegion CN
 ```
 
-- 英文界面：把最后两个参数换成 `-testLanguage en -testRegion US`。文案或布局改动要中英文各跑一遍，英文这一遍主要看截图。
-  有几个测试直接断言中文文案（如「共 1,005 天」「较前一时段」「其他」），英文下必然失败，属预期；其余测试和截图测试都应通过。
+- 英文界面使用 `-testLanguage en -testRegion US`。文案或布局改动要中英文各跑一遍。两种语言的文案、逻辑和截图测试都需通过。
 - 只跑部分测试：加 `-only-testing:DeadlinerMacTests/<类名>`。
 - 截图测试（`TaskListSnapshotTests`、`StatsShareTests`、`CaptureTests`、`FocusTimerTests`、`DatePickerTests`）的输出在
   `~/Library/Containers/com.deadliner.macos.testhost/Data/tmp/deadliner-snapshots/`。改了界面要打开截图逐张看，确认没有截断、溢出或重叠。
@@ -61,4 +60,4 @@ Windows 版（Compose Multiplatform Desktop）以本仓库为参考实现，在�
 - 改对应模块的规格（`specs/NN-*.md`）：数值、文案和行为都要改，「对齐验收清单」也要更新；如果 Windows 已经勾掉相关条目，把它们改回 `- [ ]`。
 - 设计令牌变了，改 `design-tokens.json`。
 - 在 `CHANGELOG.md` 记一行：日期、提交、改了什么、Windows 需要跟进什么。
-- 界面或文案变了，运行 `scripts/export-windows-reference.sh`，刷新那里的 `reference/` 参考截图和文案导出。
+- 界面或文案变了，运行 `scripts/export-windows-reference.sh`，输出到新的 `reference-时间戳/` 并在交接说明标注版本，保留 Windows 逐图比对所用的原始参考。可指定新目录及两份带同名截图清单的中文、英文测试日志。用 `python3 -B -m unittest discover -s scripts/tests` 复测导出保护。

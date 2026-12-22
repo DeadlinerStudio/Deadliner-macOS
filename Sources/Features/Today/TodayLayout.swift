@@ -18,7 +18,7 @@ enum TodayBalance {
             let moved = extras[split...].reduce(0) { $0 + gap + $1 }
             return (main + moved) - (side + kept)   // 正数：左栏更长
         }
-        let current = min(current, extras.count)
+        let current = min(max(0, current), extras.count)
         let best = (0...extras.count).min { abs(difference($0)) < abs(difference($1)) } ?? 0
         guard best != current, abs(difference(best)) + margin < abs(difference(current)) else { return current }
         // 从不挪开始挪，要右栏确实明显更长。
@@ -42,13 +42,14 @@ struct TodayStickyColumn<Content: View>: View {
     @State private var height: CGFloat = 0
 
     var body: some View {
+        let coordinateSpace = Self.space
         content
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
             .offset(y: Self.shift(top: top, height: height, containerHeight: containerHeight,
                                   viewportTop: viewportTop, viewportHeight: viewportHeight))
             .frame(maxWidth: .infinity, alignment: .topLeading)
             // 量的是没有移动时的位置（在 offset 外面）。
-            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(Self.space)).minY } action: { top = $0 }
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(coordinateSpace)).minY } action: { top = $0 }
     }
 
     /// 右栏应该往下移多少。`top` 是右栏原本的顶部在滚动区域中的位置（往下滚时变成负数）。

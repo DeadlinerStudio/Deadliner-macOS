@@ -114,6 +114,7 @@ struct TodayView: View {
     /// 收起的任务分组（逗号分隔）；默认收起「尚未开始」。
     @AppStorage(TodayView.collapsedKey) private var collapsedRaw = TodayPlan.Group.notStarted.rawValue
     @AppStorage(TodayStyle.storageKey) private var styleRaw = TodayStyle.classic.rawValue
+    @AppStorage(CalendarBridge.excludedKey) private var excludedCalendars = ""
     @State private var calendar = TodayCalendar.needsAccess
     @Environment(\.palette) private var t
 
@@ -195,6 +196,7 @@ struct TodayView: View {
         // 日程：显示时、换样式、日历内容变化、回到应用（可能刚在系统设置中改了权限）时重新读取。
         .onAppear { reloadCalendar() }
         .onChange(of: styleRaw) { reloadCalendar() }
+        .onChange(of: excludedCalendars) { reloadCalendar() }
         .onReceive(NotificationCenter.default.publisher(for: .EKEventStoreChanged)) { _ in reloadCalendar() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in reloadCalendar() }
         .taskSheets(store: tasks, commands: taskCommands, categoryCommands: categoryCommands)
@@ -203,7 +205,10 @@ struct TodayView: View {
 
     /// 只在显示日程的样式下读取，且只在已经允许读取日历时读取（还没问过时等用户点「允许读取日历」）。
     private func reloadCalendar() {
-        guard style.showsAgenda, !AppDelegate.isRunningTests else { return }
+        guard style.showsAgenda, !AppDelegate.isRunningTests else {
+            calendar = .needsAccess
+            return
+        }
         calendar = TodayCalendar.load()
     }
 
@@ -227,7 +232,12 @@ struct TodayView: View {
         guard let lifi else { return nil }
         return TodayLifiCard.Actions(
             canStart: lifi.canSend,
-            plan: { lifi.sendBrief(TodayPlan.lifiPrompt(now: Date(), events: calendar.events)) },
+            plan: {
+                guard style.showsLifi, lifi.canSend else { return }
+                lifi.sendBrief(TodayPlan.briefRequest(now: Date()) { now in
+                    AppDelegate.isRunningTests ? .needsAccess : TodayCalendar.load(now: now)
+                })
+            },
             stop: { lifi.cancel() },
             resolve: { lifi.resolve($0, $1) },
             openLifi: onLifi

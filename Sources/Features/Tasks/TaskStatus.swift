@@ -36,18 +36,12 @@ enum TaskStatus {
 
     /// 卡片右上角的文字。`detailed` 为 false 时只保留最大的单位（「2天」而不是「2天 3小时」）。
     static func remainingText(_ task: TaskItem, now: Date, detailed: Bool = true) -> String {
-        let text = fullRemainingText(task, now: now)
-        guard !detailed, let space = text.lastIndex(of: " "), text.hasSuffix(String(localized: "小时")), text.contains(String(localized: "天")) else { return text }
-        return String(text[..<space])
-    }
-
-    private static func fullRemainingText(_ task: TaskItem, now: Date) -> String {
         if task.isAbandoned { return String(localized: "已放弃") }
         if task.isCompleted { return completedText(task) }
-        if let start = task.startAt, now < start { return String(localized: "\(span(start.timeIntervalSince(now)))后开始") }
+        if let start = task.startAt, now < start { return String(localized: "\(span(start.timeIntervalSince(now), detailed: detailed))后开始") }
         guard let due = task.dueAt else { return "" }
-        if now > due { return String(localized: "已逾期 \(span(now.timeIntervalSince(due)))") }
-        return span(due.timeIntervalSince(now))
+        if now > due { return String(localized: "已逾期 \(span(now.timeIntervalSince(due), detailed: detailed))") }
+        return span(due.timeIntervalSince(now), detailed: detailed)
     }
 
     /// 已完成任务右上角：超前完成 / 提前 N 天完成 / 逾期完成 / 已完成。
@@ -60,11 +54,11 @@ enum TaskStatus {
         }
     }
 
-    static func span(_ interval: TimeInterval) -> String {
+    static func span(_ interval: TimeInterval, detailed: Bool = true) -> String {
         let minutes = max(1, Int(interval / 60))
         let days = minutes / 1440
         let hours = (minutes % 1440) / 60
-        if days > 0 { return hours > 0 ? String(localized: "\(days)天 \(hours)小时") : String(localized: "\(days)天") }
+        if days > 0 { return detailed && hours > 0 ? String(localized: "\(days)天 \(hours)小时") : String(localized: "\(days)天") }
         if hours > 0 { return String(localized: "\(hours)小时") }
         return String(localized: "\(minutes)分钟")
     }

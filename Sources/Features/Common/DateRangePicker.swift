@@ -59,10 +59,10 @@ struct DateRange: Equatable {
         let yearStart = calendar.date(from: DateComponents(year: year, month: 1, day: 1)) ?? today
         let yearEnd = calendar.date(from: DateComponents(year: year, month: 12, day: 31)) ?? today
         return [
-            (String(localized: "最近 7 天"), DateRange(start: daysAgo(6), end: today)),
-            (String(localized: "最近 30 天"), DateRange(start: daysAgo(29), end: today)),
-            (String(localized: "本季度"), DateRange(start: quarterStart, end: quarterEnd)),
-            (String(localized: "今年"), DateRange(start: yearStart, end: yearEnd)),
+            (String(localized: "最近 7 天"), DateRange(start: daysAgo(6), end: today, calendar: calendar)),
+            (String(localized: "最近 30 天"), DateRange(start: daysAgo(29), end: today, calendar: calendar)),
+            (String(localized: "本季度"), DateRange(start: quarterStart, end: quarterEnd, calendar: calendar)),
+            (String(localized: "今年"), DateRange(start: yearStart, end: yearEnd, calendar: calendar)),
         ]
     }
 

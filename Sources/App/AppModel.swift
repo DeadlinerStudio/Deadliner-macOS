@@ -64,6 +64,10 @@ final class AppModel {
     var pendingShare: PendingShare?
     @ObservationIgnored private var pasteboardChangeCount = NSPasteboard.general.changeCount
     @ObservationIgnored private var shareDecodeGeneration = 0
+    @ObservationIgnored private var shareDecode: _Concurrency.Task<Void, Never>?
+    private enum Lifecycle { case created, running, stopped }
+    @ObservationIgnored private var lifecycle = Lifecycle.created
+    @ObservationIgnored private var observers: [NSObjectProtocol] = []
     @ObservationIgnored private(set) var overview: OverviewStore!
     @ObservationIgnored private(set) var capture: CaptureStore!
     @ObservationIgnored private(set) var profile: ProfileStore!
@@ -85,15 +89,15 @@ final class AppModel {
         let database = container.database
         taskList = TaskListStore(database: database)
         habitList = HabitListStore(database: database) { [unowned self] in refreshAll(except: .habits) }
-        archive = ArchiveStore(database: database) { [unowned self] in refreshAll() }
+        archive = ArchiveStore(database: database, writes: container.writes) { [unowned self] in refreshAll() }
         focus = FocusStore(database: database)
         overview = OverviewStore(database: database)
-        capture = CaptureStore(database: database)
+        capture = CaptureStore(database: database, writes: container.writes)
         profile = ProfileStore(database: database)
-        sync = SyncController(database: database) { [unowned self] in refreshAll() }
-        taskCommands = TaskCommands(database: database) { [unowned self] in refreshAll() }
+        sync = SyncController(database: database, prepareForSync: container.prepareForSync) { [unowned self] in refreshAll() }
+        taskCommands = TaskCommands(database: database, writes: container.writes) { [unowned self] in refreshAll() }
         categoryCommands = CategoryCommands(database: database) { [unowned self] in refreshAll() }
-        habitCommands = HabitCommands(database: database) { [unowned self] in refreshAll() }
+        habitCommands = HabitCommands(database: database, writes: container.writes) { [unowned self] in refreshAll() }
         let alarm: FocusAlarmPort = AppDelegate.isRunningTests ? FocusAlarmPortCompanion.shared.NONE : FocusAlarmScheduler()
         focusTimer = FocusTimerStore(database: database, alarm: alarm) { [unowned self] in refreshAll() }
         taskCommands.onTimerConflict = { [unowned self] in timerConflict = $0 }
@@ -152,25 +156,37 @@ final class AppModel {
     /// 解析分享链接，交给界面确认（成功时显示任务名，失败时显示原因）。
     /// 解析分享链接。密钥计算较慢（约 0.1 秒），在后台线程进行，结果回到主线程后弹出确认。
     func receiveShareLink(_ text: String) {
-        shareDecodeGeneration += 1
+        guard lifecycle != .stopped else { return }
+        cancelShareDecode()
         let generation = shareDecodeGeneration
-        _Concurrency.Task.detached(priority: .userInitiated) {
+        shareDecode = _Concurrency.Task.detached(priority: .userInitiated) { [weak self] in
+            guard !_Concurrency.Task.isCancelled else { return }
             let result: Result<TaskDraft, TaskShareLink.LinkError>
             do { result = .success(try TaskShareLink.decode(text)) }
             catch { result = .failure(error as? TaskShareLink.LinkError ?? .corrupted) }
+            guard !_Concurrency.Task.isCancelled else { return }
             await MainActor.run { [weak self] in
                 guard let self, self.shareDecodeGeneration == generation else { return }
+                self.shareDecode = nil
                 self.pendingShare = PendingShare(result: result)
             }
         }
     }
 
+    private func cancelShareDecode() {
+        shareDecodeGeneration &+= 1
+        shareDecode?.cancel()
+        shareDecode = nil
+    }
+
     /// 菜单「从剪贴板导入分享链接」：用户主动粘贴。
     func importShareLinkFromPasteboard() {
+        guard lifecycle != .stopped else { return }
         pasteboardChangeCount = NSPasteboard.general.changeCount
         if let link = TaskShareLink.fromPasteboard() {
             receiveShareLink(link)
         } else {
+            cancelShareDecode()
             pendingShare = PendingShare(result: .failure(.notALink))
         }
     }
@@ -179,11 +195,17 @@ final class AppModel {
     /// macOS 15.4 起先用不读取内容的模式检测，只有剪贴板里是网址时才读取（系统可能询问是否允许）。
     func checkPasteboardForShareLink() {
         let pasteboard = NSPasteboard.general
-        guard UserDefaults.standard.bool(forKey: ShareLinkSettings.detectClipboardKey),
+        guard lifecycle != .stopped, shareDecode == nil,
+              UserDefaults.standard.bool(forKey: ShareLinkSettings.detectClipboardKey),
               pasteboard.changeCount != pasteboardChangeCount, pendingShare == nil else { return }
         pasteboardChangeCount = pasteboard.changeCount
+        let expectedChange = pasteboardChangeCount
+        let generation = shareDecodeGeneration
         let read = { [weak self] in
-            guard let self, let link = TaskShareLink.fromPasteboard(pasteboard), link != TaskShareLink.lastCopied else { return }
+            guard let self, generation == self.shareDecodeGeneration, self.pendingShare == nil,
+                  expectedChange == pasteboard.changeCount,
+                  UserDefaults.standard.bool(forKey: ShareLinkSettings.detectClipboardKey),
+                  let link = TaskShareLink.fromPasteboard(pasteboard), link != TaskShareLink.lastCopied else { return }
             receiveShareLink(link)
         }
         if #available(macOS 15.4, *) {
@@ -201,6 +223,8 @@ final class AppModel {
 
     /// 确认导入：在任务页打开编辑器（新任务，保存后才写入）。
     func acceptShare(_ draft: TaskDraft) {
+        guard lifecycle != .stopped else { return }
+        cancelShareDecode()
         pendingShare = nil
         page = .tasks
         taskList.editor = .init(draft: draft)
@@ -208,6 +232,11 @@ final class AppModel {
 
     /// 确认冲突：先结束并保存这次专注，再执行原来的操作（Core 在同一事务中完成）。
     func resolveTimerConflict(_ conflict: TimerConflict, completion: @escaping (String?) -> Void) {
+        guard lifecycle != .stopped,
+              conflict.isCurrent(database: container.database, writes: container.writes, runningID: focusTimer.running?.sessionId) else {
+            completion(String(localized: "计时或相关内容已变更，请检查后重新操作。"))
+            return
+        }
         if conflict.isHabit {
             focusTimer.resolveHabitChange(conflict.targetId, delete: conflict.delete, completion: completion)
         } else {
@@ -216,17 +245,38 @@ final class AppModel {
     }
 
     func start() {
+        guard lifecycle != .stopped else { return }
+        guard lifecycle == .created else { refreshAll(); return }
+        lifecycle = .running
+        lifi.applyPendingProviderChange()
         // 午夜跨天时（应用一直开着）让习惯页跟到新的一天。
-        NotificationCenter.default.addObserver(forName: .NSCalendarDayChanged, object: nil, queue: .main) { [weak self] _ in
+        observers.append(NotificationCenter.default.addObserver(forName: .NSCalendarDayChanged, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
-                self?.habitList.rollOverIfNeeded()
-                self?.habitList.refresh()
-                self?.runAutoArchive()
+                guard let self, self.lifecycle == .running else { return }
+                self.habitList.rollOverIfNeeded()
+                self.habitList.refresh()
+                self.runAutoArchive()
             }
-        }
-        NotificationCenter.default.addObserver(forName: AutoArchive.settingsChanged, object: nil, queue: .main) { [weak self] _ in
+        })
+        observers.append(NotificationCenter.default.addObserver(forName: .NSSystemTimeZoneDidChange, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.lifecycle == .running else { return }
+                self.refreshAll()
+                self.notifications?.refresh(force: true)
+            }
+        })
+        observers.append(NotificationCenter.default.addObserver(forName: AutoArchive.settingsChanged, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.runAutoArchive() }
-        }
+        })
+        observers.append(NotificationCenter.default.addObserver(forName: LifiSettings.configurationChanged,
+                                                                  object: UserDefaults.standard, queue: .main) { [weak self] note in
+            let providerSaved = note.userInfo?["providerSaved"] as? Bool ?? true
+            MainActor.assumeIsolated {
+                guard let self, self.lifecycle == .running else { return }
+                if providerSaved && !self.lifi.applyPendingProviderChange() { self.lifi.close() }
+                MonthlyInsightStore.shared.invalidatePending()
+            }
+        })
         runAutoArchive()
         taskList.start()
         habitList.start()
@@ -238,6 +288,7 @@ final class AppModel {
 
     /// 自动归档：启动、跨天、回到前台和设置变化时检查一次（关闭时不处理）。
     func runAutoArchive(now: Date = Date()) {
+        guard lifecycle != .stopped else { return }
         let setting = AutoArchive.settings()
         guard setting.enabled else { return }
         taskCommands.archiveExpired(days: setting.days, now: now)
@@ -246,6 +297,7 @@ final class AppModel {
     /// 任何写入（包括同步合并）之后调用。任务、习惯由 Core 在后台读取；
     /// 归档页和专注记录列表要在主线程读整张表，只在正在显示时刷新，否则标记过期，切换过去时再读。
     func refreshAll(except skipped: Page? = nil) {
+        guard lifecycle != .stopped else { return }
         habitList.rollOverIfNeeded()
         if skipped != .tasks { taskList.refresh() }
         if skipped != .habits { habitList.refresh() }
@@ -276,7 +328,7 @@ final class AppModel {
     /// 打开菜单栏面板前：让习惯回到今天，刷新专注统计。
     /// 页面在过期列表中时重新读取（切换页面、任务页开始搜索时调用）。
     func refreshIfStale(_ target: Page) {
-        guard stalePages.remove(target) != nil else { return }
+        guard lifecycle != .stopped, stalePages.remove(target) != nil else { return }
         switch target {
         case .archive: archive.refresh()
         case .focus: focus.refresh()
@@ -285,6 +337,7 @@ final class AppModel {
     }
 
     func prepareMenuBarPanel() {
+        guard lifecycle != .stopped else { return }
         let today = HabitDates.string(Date())
         if habitList.selectedDate != today { habitList.select(date: today) }
         focus.refresh()
@@ -297,13 +350,21 @@ final class AppModel {
     }
 
     func stop() {
+        guard lifecycle != .stopped else { return }
+        lifecycle = .stopped
+        observers.forEach { NotificationCenter.default.removeObserver($0) }
+        observers.removeAll()
+        cancelShareDecode()
+        pendingShare = nil
+        undoCompletion = nil
+        notifications?.stop()
         lifi.close()
         sync.stop()
         taskList.stop()
         habitList.stop()
         overview.stop()
+        focus.stop()
         focusTimer.stop()
-        notifications?.stop()
         container.close()
     }
 }

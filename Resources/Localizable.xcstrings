@@ -369,7 +369,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "%lld in progress · %lld tasks · %lld habits"
+            "value": "%lld in progress · Tasks %lld · Habits %lld"
           }
         },
         "zh-Hans": {
@@ -1598,6 +1598,16 @@
         }
       }
     },
+    "与 Lifi 对话共用服务配置。停用月度洞察不会更改对话配置。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lifi Chat uses the same service. Turning off Monthly Insight keeps your chat settings."
+          }
+        }
+      }
+    },
     "与上月同期持平": {
       "localizations": {
         "en": {
@@ -1884,6 +1894,16 @@
         }
       }
     },
+    "习惯已有变更、打卡或专注记录，未撤回。请到习惯页查看。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This habit has changed or has check-ins or focus sessions. It was kept. Review it in Habits."
+          }
+        }
+      }
+    },
     "习惯打卡提醒": {
       "localizations": {
         "en": {
@@ -1940,6 +1960,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "No sync file found in the cloud"
+          }
+        }
+      }
+    },
+    "云端返回的内容不是可识别的同步文件。请检查服务地址和登录状态。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The server didn't return a recognized sync file. Check the address and your sign-in status."
           }
         }
       }
@@ -2356,6 +2386,16 @@
         }
       }
     },
+    "今日任务概览 - 1 个任务今日到期": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Today's tasks - 1 task due today"
+          }
+        }
+      }
+    },
     "今日完成": {
       "localizations": {
         "en": {
@@ -2496,6 +2536,16 @@
         }
       }
     },
+    "任务内容过长，无法生成分享链接。请缩短备注或减少子任务后重试。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This task is too long to share. Shorten the note or remove some subtasks and try again."
+          }
+        }
+      }
+    },
     "任务到期与习惯打卡的系统通知。": {
       "localizations": {
         "en": {
@@ -2596,6 +2646,36 @@
         }
       }
     },
+    "任务已更改或删除，请重新确认截止时间。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This task changed or was deleted. Please confirm the deadline again."
+          }
+        }
+      }
+    },
+    "任务已更新，请重新复制分享链接。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The task changed. Copy the share link again."
+          }
+        }
+      }
+    },
+    "任务已有变更或专注记录，未撤回。请到任务页查看。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This task has changed or has focus sessions. It was kept. Review it in Tasks."
+          }
+        }
+      }
+    },
     "任务总数": {
       "localizations": {
         "en": {
@@ -2672,6 +2752,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Show encouraging lines on the Tasks page"
+          }
+        }
+      }
+    },
+    "任务：%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Task “%@”"
           }
         }
       }
@@ -2796,12 +2886,32 @@
         }
       }
     },
+    "保存并开始新对话": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save and Start New Chat"
+          }
+        }
+      }
+    },
     "保存提示词": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Save Prompt"
+          }
+        }
+      }
+    },
+    "保存新的 AI 配置？": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save new AI settings?"
           }
         }
       }
@@ -3116,6 +3226,26 @@
         }
       }
     },
+    "其他窗口已更改 AI 配置，请重新打开设置。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AI settings changed in another window. Reopen Settings."
+          }
+        }
+      }
+    },
+    "其他窗口或设备更新了这条灵感，新内容已保留在未整理列表中。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This idea changed in another window or on another device. The new text is still in Unsorted."
+          }
+        }
+      }
+    },
     "其他进行中": {
       "localizations": {
         "en": {
@@ -3366,6 +3496,16 @@
         }
       }
     },
+    "列表已刷新，请重新确认要恢复的内容。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The list has refreshed. Check the idea before restoring it."
+          }
+        }
+      }
+    },
     "列表菜单": {
       "localizations": {
         "en": {
@@ -3542,6 +3682,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Show remaining time in detail"
+          }
+        }
+      }
+    },
+    "剪贴板已更改或不可用，请重新复制。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The clipboard changed or is unavailable. Please copy again."
           }
         }
       }
@@ -3726,6 +3876,16 @@
         }
       }
     },
+    "原灵感已被修改、整理或删除。可以将你的编辑另存一份。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The original idea was edited, organized, or deleted. You can save your changes as a new idea."
+          }
+        }
+      }
+    },
     "双列": {
       "localizations": {
         "en": {
@@ -3826,6 +3986,26 @@
         }
       }
     },
+    "另存为新灵感": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save as New Idea"
+          }
+        }
+      }
+    },
+    "只分享任务标题、截止时间（精确到分钟）和备注。开始时间、星标、分类和子任务不会传递。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Only the title, deadline (to the minute), and note are shared. The start time, star, category, and subtasks are omitted."
+          }
+        }
+      }
+    },
     "只合并": {
       "localizations": {
         "en": {
@@ -3912,6 +4092,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Can write"
+          }
+        }
+      }
+    },
+    "可能包含任意日期的任务。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tasks from any date may be included."
           }
         }
       }
@@ -4679,6 +4869,26 @@
         }
       }
     },
+    "复制 Android v6 链接…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy Android v6 Link…"
+          }
+        }
+      }
+    },
+    "复制 Android v6 链接？": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy Android v6 link?"
+          }
+        }
+      }
+    },
     "复制分享链接": {
       "localizations": {
         "en": {
@@ -4825,6 +5035,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "OK"
+          }
+        }
+      }
+    },
+    "如果整理后找不到任务或习惯，可以在这里找回原文。恢复前请先检查是否已创建。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "If a task or habit is missing, restore the original idea here. Check for an existing task or habit first."
           }
         }
       }
@@ -5275,6 +5495,36 @@
         }
       }
     },
+    "将发送匹配习惯的标识、名称、目标和状态，包括已归档的习惯。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Matching habits, including archived ones, will share their IDs, names, goals, and status."
+          }
+        }
+      }
+    },
+    "将发送最多 %lld 个任务的标识、标题、截止时间、状态和备注前 40 个字符。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Up to %lld tasks will share their IDs, titles, deadlines, status, and the first 40 characters of each note."
+          }
+        }
+      }
+    },
+    "将开始新对话，关闭自动读取和静默添加。旧对话会保留在本机。下次聊天会把已保存的用户画像和碎片记忆发送给新服务，可先到记忆管理检查。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This starts a new chat and turns off automatic reads and silent additions. Old conversations stay on this device. Your next chat will send your saved profile and memory fragments to the new service. Review them in Memory first."
+          }
+        }
+      }
+    },
     "小时": {
       "localizations": {
         "en": {
@@ -5390,7 +5640,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Imported %lld tasks from Calendar"
+            "value": "Tasks imported from Calendar · %lld"
           }
         }
       }
@@ -5501,6 +5751,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Created the Deadliner folder"
+          }
+        }
+      }
+    },
+    "已创建的任务和习惯会保留。启用同步后，恢复也会同步到其他设备。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Existing tasks and habits will stay in place. If sync is on, the restored idea will appear on your other devices."
           }
         }
       }
@@ -5721,6 +5981,26 @@
         }
       }
     },
+    "已整理": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Organized"
+          }
+        }
+      }
+    },
+    "已整理的灵感": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Organized Ideas"
+          }
+        }
+      }
+    },
     "已是最新版本（%@）": {
       "localizations": {
         "en": {
@@ -5836,7 +6116,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "A focus session is already running; end it first"
+            "value": "A focus session is already running. End it first."
           }
         }
       }
@@ -5866,7 +6146,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Read %lld habits"
+            "value": "Habits read · %lld"
           }
         }
       }
@@ -5876,7 +6156,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Read %lld tasks (%lld overdue, %lld within 24 hours)"
+            "value": "Tasks read · %lld (%lld overdue, %lld within 24 hours)"
           }
         },
         "zh-Hans": {
@@ -5912,7 +6192,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Connected · %lld tasks · read-only"
+            "value": "Connected · Tasks %lld · read-only"
           }
         }
       }
@@ -5972,7 +6252,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Silently added %lld tasks; you can undo if needed"
+            "value": "Tasks added automatically · %lld. You can undo this."
           }
         }
       }
@@ -6348,6 +6628,16 @@
         }
       }
     },
+    "当前策略不允许执行此操作。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The current policy does not allow this action."
+          }
+        }
+      }
+    },
     "待完成": {
       "localizations": {
         "en": {
@@ -6408,6 +6698,26 @@
         }
       }
     },
+    "恢复到未整理": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restore to Unsorted"
+          }
+        }
+      }
+    },
+    "恢复这条灵感？": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restore this idea?"
+          }
+        }
+      }
+    },
     "恢复预设分类": {
       "localizations": {
         "en": {
@@ -6464,6 +6774,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Due"
+          }
+        }
+      }
+    },
+    "截止  %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Due  %@"
           }
         }
       }
@@ -6715,6 +7035,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Tasks: %lld in total"
+          }
+        }
+      }
+    },
+    "找回已整理的灵感": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recover organized ideas"
           }
         }
       }
@@ -7190,12 +7520,32 @@
         }
       }
     },
+    "数据库不完整或已损坏。原文件已保留，请先备份整个数据目录。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The database is incomplete or damaged. The original file is intact. Back up the entire data folder before proceeding."
+          }
+        }
+      }
+    },
     "数据库打开失败：%@": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Couldn't open the database: %@"
+          }
+        }
+      }
+    },
+    "数据库来自较新版本。请使用相同或更新版本的应用打开，原文件已保留。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A newer version created this database. Use that version or a later one to open it. The original file was kept."
           }
         }
       }
@@ -7583,12 +7933,32 @@
         }
       }
     },
+    "无法解析截止时间。直接添加将不设截止时间。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The deadline couldn't be read. Adding this task now will leave it without a deadline."
+          }
+        }
+      }
+    },
     "无法访问 Deadliner 目录（HTTP %lld）": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Couldn't access the Deadliner folder (HTTP %lld)"
+          }
+        }
+      }
+    },
+    "无法访问数据库。请检查文件权限和可用空间，退出后重试。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The database is inaccessible. Check file permissions and free space, then quit and retry."
           }
         }
       }
@@ -7713,6 +8083,26 @@
         }
       }
     },
+    "日历导入": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Calendar Import"
+          }
+        }
+      }
+    },
+    "日程或可用日历已更改，请重新选择。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Events or available calendars changed. Please select the events again."
+          }
+        }
+      }
+    },
     "日程读取系统日历中今天的事件，第一次使用时需要允许读取日历；在「从日历导入」中取消勾选的日历不会显示。只影响这台 Mac。": {
       "localizations": {
         "en": {
@@ -7799,6 +8189,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Tasks whose time span (start to deadline) covers this week"
+          }
+        }
+      }
+    },
+    "时间范围为当前时间前后各 %lld 天。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The time window extends %lld days before and after the current time."
           }
         }
       }
@@ -8033,6 +8433,16 @@
         }
       }
     },
+    "暂无已整理的灵感": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No Organized Ideas Yet"
+          }
+        }
+      }
+    },
     "暂无数据": {
       "localizations": {
         "en": {
@@ -8219,6 +8629,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Monthly Review"
+          }
+        }
+      }
+    },
+    "月度洞察将使用新服务。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Monthly Insight will use the new service."
+          }
+        }
+      }
+    },
+    "月度洞察将关闭，可在概览中重新启用。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Monthly Insight will turn off. You can enable it again in Overview."
           }
         }
       }
@@ -8479,6 +8909,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Unknown error"
+          }
+        }
+      }
+    },
+    "未能删除检测文件（HTTP %lld）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not delete the test file (HTTP %lld)"
           }
         }
       }
@@ -8746,6 +9186,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "View Details"
+          }
+        }
+      }
+    },
+    "查询天数不能为负数。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The number of days can't be negative."
           }
         }
       }
@@ -9563,6 +10013,16 @@
         }
       }
     },
+    "没有匹配的灵感": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No Matching Ideas"
+          }
+        }
+      }
+    },
     "没有可写入的日历，请先在「日历」App 中添加一个日历": {
       "localizations": {
         "en": {
@@ -9873,6 +10333,16 @@
         }
       }
     },
+    "清理临时文件": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove test file"
+          }
+        }
+      }
+    },
     "清空": {
       "localizations": {
         "en": {
@@ -9929,6 +10399,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Idea"
+          }
+        }
+      }
+    },
+    "灵感已更新": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Idea Updated"
           }
         }
       }
@@ -11063,6 +11543,16 @@
         }
       }
     },
+    "计时或相关内容已变更，请检查后重新操作。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The timer or its task or habit changed. Check it before trying again."
+          }
+        }
+      }
+    },
     "计时方式": {
       "localizations": {
         "en": {
@@ -11656,7 +12146,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "%2$lld tasks · %3$lld habits archived in the last %1$lld days"
+            "value": "Archived in the last %1$lld days · Tasks %2$lld · Habits %3$lld"
           }
         },
         "zh-Hans": {
@@ -11975,16 +12465,16 @@
     },
     "这个排版最多放 %lld 个数字，已选 %lld 个。": {
       "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "new",
-            "value": "这个排版最多放 %1$lld 个数字，已选 %2$lld 个。"
-          }
-        },
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "This layout fits up to %1$lld numbers. %2$lld selected."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "new",
+            "value": "这个排版最多放 %1$lld 个数字，已选 %2$lld 个。"
           }
         }
       }

@@ -128,7 +128,7 @@ extension TodayPlan {
         let start = calendar.startOfDay(for: now)
         let end = calendar.date(byAdding: .day, value: 1, to: start) ?? now
         var entries = events.map {
-            AgendaEntry(id: "event-\($0.id)", title: $0.title.isEmpty ? String(localized: "日历事件") : $0.title,
+            AgendaEntry(id: "event-\($0.id)", title: $0.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? String(localized: "日历事件") : $0.title,
                         start: $0.start, end: $0.end, isAllDay: $0.isAllDay, kind: .event(calendar: $0.calendarTitle))
         }
         entries += tasks.compactMap { task in
@@ -154,6 +154,13 @@ extension TodayPlan {
     }
 
     /// 「安排今天」发给 Lifi 的话。Lifi 能自己读取任务和习惯，但读不到日历，所以把今天的安排写进去。
+    @MainActor
+    static func briefRequest(now: Date, load: (Date) -> TodayCalendar) -> String {
+        // The user can exclude a calendar or revoke access while this view remains open.
+        // Never send the event list cached for display.
+        lifiPrompt(now: now, events: load(now).events)
+    }
+
     static func lifiPrompt(now: Date, events: [CalendarBridge.Event], calendar: Calendar = .current) -> String {
         let date = now.formatted(.dateTime.month().day().weekday(.wide))
         var text = String(localized: "请帮我安排今天（\(date)）：先查看我进行中的任务和今天要打卡的习惯，再按轻重缓急给出一个做事顺序，并简单说明理由。已经逾期和今天到期的任务请优先考虑。")
@@ -305,6 +312,9 @@ struct TodayAgendaView: View {
 
     private func row(_ entry: TodayPlan.AgendaEntry, isNext: Bool) -> some View {
         let phase = entry.phase(at: now)
+        let open: (() -> Void)?
+        if case .task(let task) = entry.kind, let onOpenTask { open = { onOpenTask(task) } }
+        else { open = nil }
         return HStack(alignment: .top, spacing: 10) {
             Text(timeLabel(entry))
                 .font(.caption.monospacedDigit())
@@ -333,10 +343,8 @@ struct TodayAgendaView: View {
         .opacity(phase == .past && !isOverdue(entry, phase) ? 0.5 : 1)
         .padding(.vertical, 4)
         .contentShape(Rectangle())
-        .onTapGesture {
-            if case .task(let task) = entry.kind { onOpenTask?(task) }
-        }
         .accessibilityElement(children: .combine)
+        .modifier(CardActivation(title: entry.title, open: open))
     }
 
     @ViewBuilder

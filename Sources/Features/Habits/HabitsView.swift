@@ -159,7 +159,7 @@ struct HabitCardRow: View {
     var body: some View {
         HabitCard(habit: habit, category: category, onPrimaryAction: onPrimaryAction.map { action in { action(habit) } })
             .contentShape(RoundedRectangle(cornerRadius: MiuixRadius.card))
-            .onTapGesture { onOpen?(habit) }
+            .modifier(CardActivation(title: habit.name, open: onOpen.map { show in { show(habit) } }))
             .contextMenu {
                 if onOpen != nil {
                     Button("编辑", systemImage: "pencil") { onOpen?(habit) }
@@ -232,6 +232,8 @@ struct HabitCard: View {
             Button { onPrimaryAction?() } label: { actionIcon }
                 .buttonStyle(.plain)
                 .disabled(!habit.canApplyPrimaryAction || onPrimaryAction == nil)
+                .accessibilityLabel(Text(verbatim: HabitTexts.actionHelp(habit)))
+                .accessibilityValue(Text(verbatim: habit.name))
                 .help(HabitTexts.actionHelp(habit))
 
             VStack(alignment: .leading, spacing: 0) {

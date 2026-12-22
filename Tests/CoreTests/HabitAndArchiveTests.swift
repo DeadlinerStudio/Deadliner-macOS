@@ -36,7 +36,7 @@ final class HabitAndArchiveTests: XCTestCase {
         XCTAssertTrue(habit.canApplyPrimaryAction)
         XCTAssertEqual(habit.actionKind, .checkOff)
         XCTAssertFalse(habit.isCompleted)
-        XCTAssertEqual(HabitTexts.side(habit), "每天")
+        XCTAssertEqual(HabitTexts.side(habit), localizedExpectation("每天", "Every day"))
 
         habits.applyPrimaryAction(habit)
         try await waitUntil { self.habits.dailyHabits.first { $0.id == uid }?.isCompleted == true }
@@ -132,9 +132,9 @@ final class HabitAndArchiveTests: XCTestCase {
                       goalWindow: .scheduledDay, scheduleKind: .weeklyDays, weekdaysMask: mask, isDue: true,
                       dueReason: "DUE", hintKind: nil, daysUntil: nil)
         }
-        XCTAssertEqual(HabitTexts.schedule(habit(nil)), "每天")
-        XCTAssertEqual(HabitTexts.schedule(habit(0b001_1111)), "工作日")
-        XCTAssertEqual(HabitTexts.schedule(habit(0b001_0101)), "每周一、三、五")
+        XCTAssertEqual(HabitTexts.schedule(habit(nil)), localizedExpectation("每天", "Every day"))
+        XCTAssertEqual(HabitTexts.schedule(habit(0b001_1111)), localizedExpectation("工作日", "Weekdays"))
+        XCTAssertEqual(HabitTexts.schedule(habit(0b001_0101)), localizedExpectation("每周一、三、五", "Weekly Mon, Wed, Fri"))
         XCTAssertEqual(HabitItem.hex(fromArgb: Int(Int32(bitPattern: 0xFF3B82F6))), "#3B82F6")
     }
 

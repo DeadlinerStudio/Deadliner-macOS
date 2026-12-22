@@ -3,6 +3,64 @@ import XCTest
 @testable import DeadlinerTestHost
 
 final class TaskStatusTests: XCTestCase {
+    func testCoreDateParsingMatchesCanonicalClockIncludingRepeatedHours() throws {
+        for zone in ["Europe/Berlin", "Australia/Lord_Howe", "America/New_York", "Asia/Kathmandu", "UTC"] {
+            let timeZone = try XCTUnwrap(TimeZone(identifier: zone))
+            let formatter = DateFormatter()
+            formatter.locale = Locale(identifier: "en_US_POSIX")
+            formatter.timeZone = timeZone
+            for text in ["2026-03-29T02:30:00", "2026-10-25T02:30:00", "2026-10-25T02:30",
+                         "2026-04-05T01:45:00", "2026-10-04T02:15:00", "2026-03-08T02:31:00",
+                         "2026-11-01T01:30:00", "2024-02-29T23:59:59", "2026-05-04T12:15"] {
+                formatter.dateFormat = text.count == 16 ? "yyyy-MM-dd'T'HH:mm" : "yyyy-MM-dd'T'HH:mm:ss"
+                XCTAssertEqual(CoreDates.parseLocal(text, timeZone: timeZone), formatter.date(from: text), "\(zone) \(text)")
+            }
+        }
+        for text in ["2026-02-29T10:20:30","2026-05-01T24:61","2026-02-28T1x:22:05","2026-04-31T12:00:00Z",
+                     "2026-04-30T12:00:00.1b3Z","2026-12-19T17:61:23.001Z"] {
+            XCTAssertNil(CoreDates.parseLocal(text), text)
+        }
+    }
+
+    func testInstantRejectsTrailingGarbageAndMalformedOffsets() throws {
+        for suffix in ["+0860", "+2400", "+0800abc", "+08:", "+0", "Zabc", "Z\n", "+18:01",
+                       "-18:30", ".1234567891Z", ".000Zx", ".Z", "-00:60"] {
+            let invalid = "2026-12-11T03:05:00" + suffix
+            XCTAssertNil(CoreDates.parseLocal(invalid), invalid)
+        }
+        for suffix in [".999Z", ".000000001Z", ".1+00", ".123-02:00"] {
+            XCTAssertNil(CoreDates.parseInstant("2026-12-11T24:00:00" + suffix), suffix)
+        }
+        for (input, utc) in [("03:05:00+08", "2026-12-10T19:05:00Z"),
+                             ("03:05:00+0830", "2026-12-10T18:35:00Z"),
+                             ("03:05:00.12345-08:30", "2026-12-11T11:35:00.123Z"),
+                             ("03:05:00.123456789Z", "2026-12-11T03:05:00.123Z"),
+                             ("03:05:00+18:00", "2026-12-10T09:05:00Z"),
+                             ("24:00:00.000Z", "2026-12-12T00:00:00Z")] {
+            XCTAssertEqual(try XCTUnwrap(CoreDates.parseInstant("2026-12-11T" + input)), try XCTUnwrap(CoreDates.parseInstant(utc)), input)
+        }
+    }
+
+    func testLegacyDatesStillMatchAllDesktopConsumers() throws {
+        let berlin = try XCTUnwrap(TimeZone(identifier: "Europe/Berlin"))
+        XCTAssertEqual(try XCTUnwrap(CoreDates.parseLocal("2026-2-8T1:2:3", timeZone: berlin)),
+                       try XCTUnwrap(CoreDates.parseInstant("2026-02-08T00:02:03.000Z")))
+        XCTAssertEqual(try XCTUnwrap(CoreDates.parseInstant("2026-12-15T24:00:00Z")),
+                       try XCTUnwrap(CoreDates.parseInstant("2026-12-16T00:00:00.000Z")))
+        XCTAssertNil(CoreDates.parseLocal("2026-12-15T24:00:00"))
+        XCTAssertNil(CoreDates.parseInstant("2026-02-30T12:05:42+02:00"))
+        XCTAssertNil(CoreDates.parseInstant("2026-12-15T24:01:00Z"))
+    }
+
+    func testCanonicalUTCMillisecondsPreserveLegacyPrecision() throws {
+        let legacy = ISO8601DateFormatter()
+        legacy.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        for ms in 0...999 {
+            let stamp = String(format: "2026-12-19T17:53:55.%03dZ", ms)
+            XCTAssertEqual(try XCTUnwrap(CoreDates.parseInstant(stamp)), try XCTUnwrap(legacy.date(from: stamp)))
+        }
+    }
+
     private let now = Date(timeIntervalSince1970: 1_800_000_000)
 
     private func task(state: TaskItem.State = .active, start: TimeInterval? = nil, due: TimeInterval?, created: TimeInterval = -86400 * 10) -> TaskItem {
@@ -62,13 +120,23 @@ final class TaskStatusTests: XCTestCase {
         XCTAssertEqual(TaskStatus.remainingProgress(task(state: .completed, due: 3600), now: now), 0)
     }
 
+    func testCompactRemainingTimeUsesLargestUnitInEveryState() {
+        let span: TimeInterval = 2 * 86400 + 3 * 3600
+        XCTAssertEqual(TaskStatus.remainingText(task(start: span, due: span + 3600), now: now, detailed: false),
+                       localizedExpectation("2天后开始", "Starts in 2d"))
+        XCTAssertEqual(TaskStatus.remainingText(task(due: -span), now: now, detailed: false),
+                       localizedExpectation("已逾期 2天", "Overdue by 2d"))
+        XCTAssertEqual(TaskStatus.remainingText(task(due: span), now: now, detailed: true),
+                       localizedExpectation("2天 3小时", "2d 3h"))
+    }
+
     func testRemainingText() {
-        XCTAssertEqual(TaskStatus.remainingText(task(due: 86400 * 2 + 3600 * 5), now: now), "2天 5小时")
-        XCTAssertEqual(TaskStatus.remainingText(task(due: 3600 * 3), now: now), "3小时")
-        XCTAssertEqual(TaskStatus.remainingText(task(due: 600), now: now), "10分钟")
-        XCTAssertEqual(TaskStatus.remainingText(task(due: -86400), now: now), "已逾期 1天")
-        XCTAssertEqual(TaskStatus.remainingText(task(start: 7200, due: 86400), now: now), "2小时后开始")
-        XCTAssertEqual(TaskStatus.remainingText(task(state: .completed, due: 60), now: now), "已完成")
+        XCTAssertEqual(TaskStatus.remainingText(task(due: 86400 * 2 + 3600 * 5), now: now), localizedExpectation("2天 5小时", "2d 5h"))
+        XCTAssertEqual(TaskStatus.remainingText(task(due: 3600 * 3), now: now), localizedExpectation("3小时", "3h"))
+        XCTAssertEqual(TaskStatus.remainingText(task(due: 600), now: now), localizedExpectation("10分钟", "10 min"))
+        XCTAssertEqual(TaskStatus.remainingText(task(due: -86400), now: now), localizedExpectation("已逾期 1天", "Overdue by 1d"))
+        XCTAssertEqual(TaskStatus.remainingText(task(start: 7200, due: 86400), now: now), localizedExpectation("2小时后开始", "Starts in 2h"))
+        XCTAssertEqual(TaskStatus.remainingText(task(state: .completed, due: 60), now: now), localizedExpectation("已完成", "Completed"))
         XCTAssertEqual(TaskStatus.remainingText(task(due: nil), now: now), "")
     }
 

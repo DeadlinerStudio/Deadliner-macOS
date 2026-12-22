@@ -247,7 +247,8 @@ struct DeadlinerDatePickerPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             if components.hasDate || allowsNone {
-                HStack(spacing: 6) {
+                // 英文的五项快捷操作超过日历宽度时换行，不能撑偏整个弹窗。
+                FlowLayout(spacing: 6) {
                     if components.hasDate {
                         ForEach(DeadlinerDateMath.QuickDay.allCases, id: \.self) { quick in
                             let day = DeadlinerDateMath.day(quick, now: now)
@@ -414,6 +415,7 @@ struct DeadlinerMonthGrid: View {
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(help)
         .help(help)
     }
 

@@ -20,17 +20,18 @@ enum NotificationSettings {
     /// 所以向 Core 只要「到期」这一种，再由它派生临近提醒。
     static func taskReminders(_ defaults: UserDefaults = .standard) -> TaskReminderOptions {
         let enabled = defaults.bool(forKey: enabledKey)
+        let hours = defaults.object(forKey: nearbyHoursKey) as? Int ?? 24
         return TaskReminderOptions(
             nearby: enabled && (defaults.object(forKey: taskNearbyKey) as? Bool ?? true),
             due: enabled && (defaults.object(forKey: taskDueKey) as? Bool ?? true),
-            nearbyHours: max(1, defaults.object(forKey: nearbyHoursKey) as? Int ?? 24)
+            nearbyHours: (1...72).contains(hours) ? hours : 24
         )
     }
 
     static func shaping(_ defaults: UserDefaults = .standard) -> NotificationShaping.Options {
         NotificationShaping.Options(
             daytime: defaults.object(forKey: daytimeKey) as? Bool ?? true,
-            daytimeMinutes: defaults.object(forKey: daytimeMinutesKey) as? Int ?? 9 * 60
+            daytimeMinutes: LocalReminderTime.validated(defaults.object(forKey: daytimeMinutesKey) as? Int ?? 9 * 60)
         )
     }
 
@@ -95,7 +96,7 @@ enum NotificationShaping {
                     shaped.append(item)
                     continue
                 }
-                let fire = calendar.date(byAdding: .minute, value: options.daytimeMinutes, to: day)!
+                let fire = LocalReminderTime.on(day, minutes: options.daytimeMinutes, calendar: calendar)
                 // 白天的时间已经过了：不再补发（否则每次刷新都会立刻弹出）。
                 guard fire > now else { continue }
                 let body = item.kind != "TASK_NEARBY" ? String(localized: "今天 23:59 截止") : daysBefore == 1 ? String(localized: "明天 23:59 截止") : String(localized: "\(daysBefore) 天后 23:59 截止")
@@ -112,7 +113,7 @@ enum NotificationShaping {
         for (key, group) in groups {
             guard group.count > 1, let first = group.first else { result += group; continue }
             let titles = group.map(\.title).sorted()
-            let names = titles.prefix(5).joined(separator: "、") + (titles.count > 5 ? String(localized: " 等") : "")
+            let names = titles.prefix(5).joined(separator: AppLanguage.listSeparator) + (titles.count > 5 ? String(localized: " 等") : "")
             let endOfDay = group.allSatisfy { $0.body.contains("23:59") }
             let title: String = switch first.kind {
             case "TASK_NEARBY": group.allSatisfy { $0.body == String(localized: "明天 23:59 截止") } ? String(localized: "明天有 \(group.count) 项任务截止") : String(localized: "\(group.count) 项任务即将到期")
@@ -164,12 +165,16 @@ final class MacNotificationGateway: NSObject, NotificationGateway {
             return PlannedNotification(id: "deadliner.\(entry.key)", ownerUid: entry.ownerUid, kind: kind,
                                        title: entry.title, body: body, fireAt: fireAt, dueAt: CoreDates.parseInstant(entry.dueAt))
         }
-        if let options = taskReminders?() { planned = Self.derivingNearby(planned, options: options) }
-        sink.replaceAll(with: NotificationShaping.apply(planned, options: shaping()))
+        let settings = shaping()
+        if let options = taskReminders?() {
+            planned = Self.derivingNearby(planned, options: options, daytime: settings.daytime)
+        }
+        sink.replaceAll(with: NotificationShaping.apply(planned, options: settings))
     }
 
     /// 从「到期」提醒派生临近提醒：截止前 `nearbyHours` 小时（已经过了的不排）；不需要「到期」提醒时去掉它。
-    static func derivingNearby(_ items: [PlannedNotification], options: TaskReminderOptions, now: Date = Date()) -> [PlannedNotification] {
+    static func derivingNearby(_ items: [PlannedNotification], options: TaskReminderOptions, now: Date = Date(),
+                               daytime: Bool = true, calendar: Calendar = .current) -> [PlannedNotification] {
         var result: [PlannedNotification] = []
         for item in items {
             switch item.kind {
@@ -177,7 +182,15 @@ final class MacNotificationGateway: NSObject, NotificationGateway {
                 continue // 由下面重新派生
             case "TASK_DUE":
                 if options.nearby, let due = item.dueAt {
-                    let fire = due.addingTimeInterval(-Double(options.nearbyHours) * 3600)
+                    // 白天模式下 23:59 截止的「提前 N 天」按本地日历计算。普通小时提醒仍取实际经过时间。
+                    let fire: Date
+                    if daytime, options.nearbyHours > 0, options.nearbyHours % 24 == 0,
+                       NotificationShaping.isEndOfDay(due, calendar),
+                       let day = calendar.date(byAdding: .day, value: -(options.nearbyHours / 24), to: due) {
+                        fire = day
+                    } else {
+                        fire = due.addingTimeInterval(-Double(options.nearbyHours) * 3600)
+                    }
                     if fire > now {
                         result.append(PlannedNotification(
                             id: item.id.replacingOccurrences(of: "deadliner.", with: "deadliner.nearby."), ownerUid: item.ownerUid,

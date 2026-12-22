@@ -72,8 +72,8 @@ final class TaskListFeatureTests: XCTestCase {
         let task = TaskItem(id: "1", title: "示例", note: "", startAt: nil, dueAt: now.addingTimeInterval(86400 * 2 + 3 * 3600),
                             state: .active, isStarred: false, categoryId: nil, subtaskDone: 0, subtaskTotal: 0,
                             createdAt: now.addingTimeInterval(-86400 * 2), updatedAt: nil)
-        XCTAssertEqual(TaskStatus.remainingText(task, now: now, detailed: true), "2天 3小时")
-        XCTAssertEqual(TaskStatus.remainingText(task, now: now, detailed: false), "2天")
+        XCTAssertEqual(TaskStatus.remainingText(task, now: now, detailed: true), localizedExpectation("2天 3小时", "2d 3h"))
+        XCTAssertEqual(TaskStatus.remainingText(task, now: now, detailed: false), localizedExpectation("2天", "2d"))
         let remaining = TaskStatus.displayedProgress(task, now: now, forward: false)
         XCTAssertEqual(TaskStatus.displayedProgress(task, now: now, forward: true), 1 - remaining, accuracy: 0.0001)
     }

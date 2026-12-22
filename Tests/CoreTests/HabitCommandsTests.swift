@@ -86,7 +86,7 @@ final class HabitCommandsTests: XCTestCase {
         var draft = HabitDraft()
         draft.name = "无效"
         draft.weekdaysMask = 0
-        XCTAssertThrowsError(try commands.save(draft)) { XCTAssertEqual($0 as? HabitCommandError, .invalid("请至少选择一天")) }
+        XCTAssertThrowsError(try commands.save(draft)) { XCTAssertEqual($0 as? HabitCommandError, .invalid(localizedExpectation("请至少选择一天", "Select at least one day"))) }
 
         draft.weekdaysMask = 1
         draft.endOn = Calendar.current.date(byAdding: .day, value: -1, to: draft.startOn)
@@ -122,7 +122,7 @@ final class HabitCommandsTests: XCTestCase {
         focus.refresh()
         XCTAssertEqual(focus.allTime, .init(totalSeconds: 0, sessionCount: 0))
         XCTAssertTrue(focus.sessions.isEmpty)
-        XCTAssertEqual(FocusTexts.duration(5400), "1小时30分")
-        XCTAssertEqual(FocusTexts.duration(1500), "25分钟")
+        XCTAssertEqual(FocusTexts.duration(5400), localizedExpectation("1小时30分", "1h 30m"))
+        XCTAssertEqual(FocusTexts.duration(1500), localizedExpectation("25分钟", "25 min"))
     }
 }

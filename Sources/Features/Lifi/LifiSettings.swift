@@ -5,7 +5,10 @@ import Shared
 /// 交互偏好与安卓相同：自动确认读取任务列表、静默添加任务、隐藏思考过程。
 @MainActor
 enum LifiSettings {
+    static let rotationPendingKey = "lifi.service.rotationPending"
+    static let providerRevisionKey = "lifi.service.revision"
     static let enabledKey = "lifi.enabled"
+    static let configurationChanged = Notification.Name("deadliner.lifi.configurationChanged")
     static let autoApproveReadKey = "lifi.autoApproveRead"
     static let silentAddKey = "lifi.silentAdd"
     static let hideThinkingKey = "lifi.hideThinking"
@@ -40,9 +43,9 @@ enum LifiSettings {
         let defaults = UserDefaults.standard
         let url = defaults.string(forKey: urlKey) ?? ""
         let model = (defaults.string(forKey: modelKey) ?? "").trimmingCharacters(in: .whitespaces)
-        guard let parsed = URL(string: url), parsed.scheme == "https", parsed.host != nil, !model.isEmpty,
-              let key = apiKey(url: url), !key.isEmpty else { return nil }
-        return AIConfig(apiKey: key, baseUrl: url, model: model, platform: "ios", timezone: TimeZone.current.identifier,
+        guard let address = AIServiceForm.address(url), !model.isEmpty,
+              let key = apiKey(url: url), AIServiceForm.usable(key) else { return nil }
+        return AIConfig(apiKey: key, baseUrl: address, model: model, platform: "ios", timezone: TimeZone.current.identifier,
                         temperature: MonthlyInsightSettings.temperature(for: model).map { KotlinDouble(double: $0) },
                         nativeToolCalling: false, preferredLanguage: "zh-CN")
     }
@@ -61,13 +64,16 @@ enum LifiDrafts {
     /// AI 的时间格式：`yyyy-MM-dd HH:mm`、`yyyy-MM-ddTHH:mm[:ss]`，或只有日期（当天 23:59）。
     static func parseDue(_ text: String?) -> Date? {
         guard let text = text?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return nil }
-        let normalized = text.replacingOccurrences(of: " ", with: "T")
-        if let date = TaskShareLink.parseLocal(String(normalized.prefix(19))) { return date }
-        let parts = normalized.split(separator: "-").compactMap { Int($0) }
-        if parts.count == 3, let day = Calendar.current.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2])) {
-            return Calendar.current.date(bySettingHour: 23, minute: 59, second: 0, of: day)
+        if text.utf8.count == 10 { return TaskShareLink.parseLocal(text + "T23:59") }
+        if text.range(of: #"(Z|[+-][0-9]{2}:[0-9]{2})$"#, options: .regularExpression) != nil {
+            return CoreDates.parseInstant(text)
         }
-        return nil
+        return TaskShareLink.parseLocal(text.replacingOccurrences(of: " ", with: "T"))
+    }
+
+    static func isValidDue(_ text: String?) -> Bool {
+        guard let text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return true }
+        return parseDue(text) != nil
     }
 
     static func task(title: String, dueAt: String?, note: String?) -> TaskDraft {
@@ -87,6 +93,11 @@ enum LifiDrafts {
         draft.name = proposal.name.trimmingCharacters(in: .whitespacesAndNewlines)
         draft.scheduleKind = HabitDraft.ScheduleKind(rawValue: proposal.schedule.kind.name) ?? .weeklyDays
         if let mask = proposal.schedule.weekdaysMask?.intValue, (1...0b111_1111).contains(Int(mask)) { draft.weekdaysMask = Int(mask) }
+        draft.startOn = HabitDates.date(proposal.schedule.startOn) ?? draft.startOn
+        draft.endOn = proposal.schedule.endOn.flatMap(HabitDates.date)
+        draft.trackingMode = proposal.tracking.mode == .quantity ? .quantity : .checkOff
+        draft.defaultIncrement = Int(proposal.tracking.defaultIncrement)
+        draft.unit = proposal.tracking.unit ?? ""
         draft.goalWindow = HabitDraft.GoalWindow(rawValue: proposal.goal.window.name) ?? .scheduledDay
         draft.targetCount = max(1, Int(proposal.goal.targetCount))
         if let reminder = proposal.reminder, reminder.isEnabled, let time = reminderTime(reminder.localTime) {
@@ -161,7 +172,7 @@ enum LifiDrafts {
 
     static func reminderTime(_ text: String) -> Date? {
         let parts = text.split(separator: ":").compactMap { Int($0) }
-        guard parts.count >= 2 else { return nil }
+        guard parts.count == 2, (0...23).contains(parts[0]), (0...59).contains(parts[1]) else { return nil }
         return Calendar.current.date(bySettingHour: parts[0], minute: parts[1], second: 0, of: Date())
     }
 }

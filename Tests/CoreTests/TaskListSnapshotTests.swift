@@ -1,5 +1,6 @@
 import XCTest
 import SwiftUI
+import ScreenCaptureKit
 @testable import DeadlinerTestHost
 
 /// 用占位数据渲染任务页截图（浅色 / 深色），供人工对照手机界面。
@@ -41,7 +42,18 @@ final class TaskListSnapshotTests: XCTestCase {
             hosting.cacheDisplay(in: hosting.bounds, to: rep)
             window.orderOut(nil)
             let png = try XCTUnwrap(rep.representation(using: .png, properties: [:]))
-            let url = directory.appendingPathComponent("\(name).png")
+            if name.hasPrefix("sheet-") {
+            var colors = Set<Int>()
+            for y in stride(from: rep.pixelsHigh / 12, to: rep.pixelsHigh, by: 5) {
+                for x in stride(from: 0, to: rep.pixelsWide, by: 5) {
+                    if let c = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB), c.alphaComponent > 0.8 {
+                        colors.insert(Int(c.redComponent * 255) << 16 | Int(c.greenComponent * 255) << 8 | Int(c.blueComponent * 255))
+                    }
+                }
+            }
+            XCTAssertGreaterThan(colors.count, 20, name)
+        }
+        let url = directory.appendingPathComponent("\(name).png")
             try png.write(to: url)
             print("SNAPSHOT \(url.path)")
         }
@@ -78,7 +90,7 @@ final class TaskListSnapshotTests: XCTestCase {
     }
 
     /// 习惯页、归档页与带侧栏的整体布局截图（占位数据）。
-    func testRenderHabitsArchiveAndSidebar() throws {
+    func testRenderHabitsArchiveAndSidebar() async throws {
         func habit(_ id: String, _ name: String, done: Int, target: Int, kind: HabitItem.ActionKind = .checkOff, unit: String? = nil,
                    window: HabitItem.GoalWindow = .scheduledDay, due: Bool = true, completed: Bool = false, category: String? = nil) -> HabitItem {
             HabitItem(id: id, name: name, note: "", colorHex: nil, categoryId: category, doneCount: done, targetCount: target,
@@ -109,7 +121,7 @@ final class TaskListSnapshotTests: XCTestCase {
         )
         for (scheme, tokens) in [(ColorScheme.light, DeadlinerPalette.light), (ColorScheme.dark, DeadlinerPalette.dark)] {
             let suffix = scheme == .dark ? "dark" : "light"
-            try capture(
+            try await captureGlass(
                 HStack(spacing: 0) { Sidebar(page: .constant(.habits)); habitsView }
                     .environment(\.palette, tokens).environment(\.colorScheme, scheme),
                 size: NSSize(width: 1240, height: 680), scheme: scheme, name: "habits-\(suffix)"
@@ -164,14 +176,16 @@ final class TaskListSnapshotTests: XCTestCase {
     }
 
     /// 设置页截图（隔离的 UserDefaults 与钥匙串，不含任何真实服务器信息）。
-    func testRenderSettings() throws {
+    func testRenderSettings() async throws {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("deadliner-snapshot-db-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
         let container = MacCoreContainer(databaseURL: directory.appendingPathComponent("db.sqlite"), deviceId: "snapshot")
         defer { container.close() }
-        let defaults = UserDefaults(suiteName: "deadliner-snapshot-\(UUID().uuidString)")!
+        let suite = "deadliner-snapshot-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
         SyncSettings(serverURL: "https://dav.example.com/dav/", username: "user@example.com", enabled: false).save(to: defaults)
         let sync = SyncController(database: container.database,
                                   keychain: KeychainPasswordStore(service: "com.deadliner.macos.snapshot.\(UUID().uuidString)"),
@@ -181,7 +195,7 @@ final class TaskListSnapshotTests: XCTestCase {
         let notifications = NotificationController(database: container.database) { _, _ in }
         for (scheme, tokens) in [(ColorScheme.light, DeadlinerPalette.light), (ColorScheme.dark, DeadlinerPalette.dark)] {
             for category in SettingsCategory.allCases {
-                try capture(
+                try await captureGlass(
                     SettingsView(sync: sync, backup: backup, notifications: notifications, pinnedCategory: category)
                         .environment(\.palette, tokens).environment(\.colorScheme, scheme),
                     size: NSSize(width: 820, height: 720), scheme: scheme,
@@ -190,7 +204,7 @@ final class TaskListSnapshotTests: XCTestCase {
             }
             // 主窗口中的卡片布局：分类卡片，以及点进去的分类。
             for pinned in [nil, SettingsCategory.today] {
-                try capture(
+                try await captureGlass(
                     NavigationSplitView { Text("侧栏") } detail: {
                         SettingsView(sync: sync, backup: backup, notifications: notifications, pinnedCategory: pinned, layout: .page)
                     }
@@ -203,7 +217,7 @@ final class TaskListSnapshotTests: XCTestCase {
     }
 
     /// 整窗截图：真实的 AppModel + 临时数据库（占位数据），逐页截取。
-    func testRenderFullWindowPages() throws {
+    func testRenderFullWindowPages() async throws {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("deadliner-window-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -238,8 +252,8 @@ final class TaskListSnapshotTests: XCTestCase {
         UserDefaults.standard.set(true, forKey: Onboarding.doneKey)
 
         for (scheme, tokens) in [(ColorScheme.light, DeadlinerPalette.light), (ColorScheme.dark, DeadlinerPalette.dark)] {
-            // 分栏里的侧栏在屏幕外窗口中画不出毛玻璃，单独截一张看图标方块与角标。
-            try capture(
+            // 单独截一张看图标方块与角标。
+            try await captureGlass(
                 Sidebar(page: .constant(.habits), syncStatus: .succeeded(now), syncNow: {}, profile: model.profile,
                         taskList: model.taskList, habitList: model.habitList)
                     .background(tokens.pageBg)
@@ -248,8 +262,8 @@ final class TaskListSnapshotTests: XCTestCase {
             )
             for page in [AppModel.Page.today, .tasks, .habits, .settings] {
                 model.page = page
-                RunLoop.main.run(until: Date().addingTimeInterval(0.6))
-                try capture(
+                try await _Concurrency.Task.sleep(for: .milliseconds(600))
+                try await captureGlass(
                     MainView(model: model).environment(\.palette, tokens).environment(\.colorScheme, scheme),
                     size: NSSize(width: 1280, height: 760), scheme: scheme,
                     name: "window-\(page.rawValue)-\(scheme == .dark ? "dark" : "light")", titled: true
@@ -436,7 +450,7 @@ final class TaskListSnapshotTests: XCTestCase {
     }
 
     /// 菜单栏面板（两种风格，Liquid Glass 与旧系统毛玻璃）与菜单栏样式截图（占位数据）。
-    func testRenderMenuBarPanelAndLabels() throws {
+    func testRenderMenuBarPanelAndLabels() async throws {
         func habit(_ id: String, _ name: String, done: Int, target: Int, quantity: Bool = false) -> HabitItem {
             HabitItem(id: id, name: name, note: "", colorHex: nil, categoryId: nil, doneCount: done, targetCount: target,
                       isCompleted: done >= target, canApplyPrimaryAction: true, actionKind: quantity ? .addQuantity : .checkOff,
@@ -453,14 +467,18 @@ final class TaskListSnapshotTests: XCTestCase {
             let suffix = scheme == .dark ? "dark" : "light"
             for style in PanelStyle.allCases {
                 for legacy in [false, true] {
-                    try capture(
-                        MenuBarPanelContent(summary: summary, style: style, sections: PanelSection.defaults, syncStatus: .succeeded(now), now: now)
-                            .padding(30)
-                            .background(LinearGradient(colors: [.purple, .orange], startPoint: .topLeading, endPoint: .bottomTrailing))
-                            .environment(\.palette, tokens).environment(\.colorScheme, scheme).environment(\.forceLegacyGlass, legacy),
-                        size: NSSize(width: 440, height: 860), scheme: scheme,
-                        name: "menubar-\(style.rawValue)-\(suffix)\(legacy ? "-legacy" : "")"
-                    )
+                    let panel = MenuBarPanelContent(summary: summary, style: style, sections: PanelSection.defaults,
+                                                    syncStatus: .succeeded(now), now: now)
+                        .padding(30)
+                        .background(LinearGradient(colors: [.purple, .orange], startPoint: .topLeading, endPoint: .bottomTrailing))
+                        .environment(\.palette, tokens).environment(\.colorScheme, scheme).environment(\.forceLegacyGlass, legacy)
+                    let size = NSSize(width: 440, height: 860)
+                    let name = "menubar-\(style.rawValue)-\(suffix)\(legacy ? "-legacy" : "")"
+                    if #available(macOS 26.0, *), !legacy {
+                        try await captureGlass(panel, size: size, scheme: scheme, name: name)
+                    } else {
+                        try capture(panel, size: size, scheme: scheme, name: name)
+                    }
                 }
             }
             // 自定义数据格、「本周」范围与横向专注图表。
@@ -550,6 +568,149 @@ final class TaskListSnapshotTests: XCTestCase {
         }
     }
 
+    /// 超长的 AI 预览不应把截止时间警告推到可滚动区域外。
+    func testInvalidDeadlineWarningRemainsVisible() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("qa-preview-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let container = MacCoreContainer(databaseURL: directory.appendingPathComponent("db.sqlite"), deviceId: "qa")
+        defer { container.close(); try? FileManager.default.removeItem(at: directory) }
+        let model = AppModel(container: container)
+        let entry = QuickAddState()
+        entry.text = "QA"
+        let lines = String(repeating: "A long line in the preview\n", count: 40)
+        let response = try JSONSerialization.data(withJSONObject: [
+            "title": lines, "source": "AI", "note": lines, "dueAt": "2027-02-30 09:00", "ready": true
+        ])
+        entry.recognize { _, _ in String(decoding: response, as: UTF8.self) }
+        for _ in 0..<100 where entry.recognizing { await Task.yield() }
+        XCTAssertTrue(entry.canAdd && entry.invalidDeadline)
+        for scheme in [ColorScheme.light, .dark] {
+            let name = "quick-add-invalid-\(scheme == .dark ? "dark" : "light")"
+            let view = QuickAddSheet(lifi: model.lifi, taskCommands: model.taskCommands, habitCommands: model.habitCommands,
+                                     openTaskEditor: { _ in }, openHabitEditor: { _ in }, onAdded: { _ in }, onClose: {}, entry: entry)
+            try capture(view.deadlinerTheme().environment(\.colorScheme, scheme), size: NSSize(width: 460, height: 380),
+                        scheme: scheme, name: name)
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent("deadliner-snapshots/\(name).png")
+            let rep = try XCTUnwrap(NSBitmapImageRep(data: Data(contentsOf: url)))
+            // 读下面的正文区域，跳过标题栏、焦点和按钮。警告图标在浅色和深色底上都要可辨认。
+            var accent = 0
+            for y in stride(from: rep.pixelsHigh / 3, to: rep.pixelsHigh, by: 2) {
+                for x in stride(from: 16, to: rep.pixelsWide - 16, by: 2) {
+                    if let c = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB),
+                       c.redComponent - max(c.greenComponent, c.blueComponent) > 0.30 { accent += 1 }
+                }
+            }
+            XCTAssertGreaterThan(accent, 25, name)
+        }
+    }
+
+    @MainActor
+    private final class CalendarFixture: CalendarImportSource {
+        var hasReadAccess = true
+        var revokeWhileReading = false
+        var rows: [CalendarBridge.Event] = []
+        var requests = 0
+        var queries = 0
+        func requestAccess() async throws {
+            requests += 1
+            if !hasReadAccess { throw CalendarBridge.BridgeError.denied }
+        }
+        func calendars() -> [CalendarBridge.Calendar_] { [.init(id: "qa", title: "QA", source: "Local")] }
+        func upcomingEvents(days: Int, excluding: Set<String>, now: Date) -> [CalendarBridge.Event] {
+            queries += 1
+            if revokeWhileReading { hasReadAccess = false }
+            return rows.filter { !excluding.contains($0.calendarId) }
+        }
+    }
+
+    private func calendarRow(_ id: String, notes: String = "") -> CalendarBridge.Event {
+        let start = Calendar.current.date(from: DateComponents(year: 2027, month: 1, day: 18, hour: id == "all" ? 0 : 23))!
+        return .init(id: id, title: id == "all" ? "QA · Two days" : "QA · Overnight",
+                     start: start, end: start.addingTimeInterval(id == "all" ? 172800 : 7200), isAllDay: id == "all",
+                     notes: notes, calendarId: "qa", calendarTitle: "QA")
+    }
+
+    func testCalendarSelectionChecksEveryOccurrenceBeforeFirstWrite() throws {
+        let source = CalendarFixture()
+        let rows = [calendarRow("all"), calendarRow("overnight")]
+        let selected = Set(rows.map(\.id))
+        func confirmed(_ excluded: Set<String> = []) throws -> [CalendarBridge.Event]? {
+            try CalendarImportSheet.confirmedEvents(rows, selected: selected, days: 30, source: source, excluded: excluded)
+        }
+        source.rows = rows.reversed()
+        XCTAssertEqual(try confirmed(), rows)
+        XCTAssertNil(try confirmed(["qa"]))
+        source.rows = [rows[0]]
+        XCTAssertNil(try confirmed())
+        source.rows = [rows[0], calendarRow("overnight", notes: "changed")]
+        XCTAssertNil(try confirmed())
+        source.rows = rows + [rows[0]]
+        XCTAssertNil(try confirmed())
+        XCTAssertNil(try CalendarImportSheet.confirmedEvents(rows, selected: [], days: 30, source: source, excluded: []))
+    }
+
+    func testCalendarRevocationBeforeOrDuringReadCannotReusePreview() {
+        let source = CalendarFixture()
+        let rows = [calendarRow("all")]
+        source.rows = rows
+        source.hasReadAccess = false
+        func confirm() throws -> [CalendarBridge.Event]? {
+            try CalendarImportSheet.confirmedEvents(rows, selected: ["all"], days: 7, source: source, excluded: [])
+        }
+        XCTAssertThrowsError(try confirm()) { XCTAssertEqual($0 as? CalendarBridge.BridgeError, .denied) }
+        XCTAssertEqual(source.queries, 0)
+        source.hasReadAccess = true
+        source.revokeWhileReading = true
+        XCTAssertThrowsError(try confirm()) { XCTAssertEqual($0 as? CalendarBridge.BridgeError, .denied) }
+        XCTAssertEqual(source.queries, 1)
+        XCTAssertEqual(source.requests, 0)
+    }
+
+    /// Exercise actual sheet layouts without a user calendar, notifications, network or Keychain.
+    func testRenderSupplementarySheets() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let model = AppModel(container: MacCoreContainer(databaseURL: directory.appendingPathComponent("qa.db"), deviceId: "sheets"))
+        defer { model.stop() }
+        let category = try XCTUnwrap(model.categoryCommands.list().first)
+        let draft = TaskDraft(title: "QA · Review the calendar", note: "Note · 示例备注", startAt: Date().addingTimeInterval(-3600),
+                              dueAt: Date().addingTimeInterval(7300), categoryId: category.id, isStarred: true,
+                              subtasks: [.init(id: "1", content: "Confirm the start date", isCompleted: true),
+                                         .init(id: "2", content: "Check the last day", isCompleted: false)])
+        let id = try model.taskCommands.save(draft)
+        model.profile.setNickname("QA")
+        model.taskList.start()
+        for _ in 0..<100 where model.taskList.tasks.isEmpty { try await _Concurrency.Task.sleep(for: .milliseconds(20)) }
+        XCTAssertEqual(model.taskList.tasks.map(\.id), [id])
+        for (scheme, tokens) in [(ColorScheme.light, DeadlinerPalette.light), (ColorScheme.dark, DeadlinerPalette.dark)] {
+            func sheet<V: View>(_ view: V, _ w: CGFloat, _ h: CGFloat, _ key: String, titled: Bool = false) throws {
+                try capture(view.background(tokens.pageBg).environment(\.palette, tokens).environment(\.colorScheme, scheme),
+                            size: NSSize(width: w, height: h), scheme: scheme, name: "sheet-\(key)-\(scheme == .dark ? "dark" : "light")",
+                            titled: titled)
+            }
+            try sheet(TaskDetailSheet(taskId: id, task: model.taskCommands.item, category: { $0 == category.id ? category : nil },
+                                      commands: model.taskCommands, onEdit: {}, onShare: {}, onShareAndroid: {}, onClose: {}),
+                      480, 600, "task-detail", titled: true)
+            try sheet(CategoryBrowserSheet(commands: model.categoryCommands, onClose: {}, openTask: { _ in }, filterTasks: { _ in }),
+                      520, 600, "categories", titled: true)
+            try sheet(OnboardingView(openSyncSettings: {}, notificationsChanged: {}, finish: {}), 560, 440, "onboarding")
+            try sheet(ProfileSheet(store: model.profile, onClose: {}), 380, 300, "profile")
+            try sheet(DailyBriefView(model: model), 400, 480, "daily-brief")
+            try sheet(LifiAssistantView(store: model.lifi, openSettings: {}), 420, 520, "lifi", titled: true)
+            for granted in [true, false] {
+                let fixture = CalendarFixture()
+                fixture.hasReadAccess = granted
+                fixture.rows = [calendarRow("all"), calendarRow("overnight")]
+                try sheet(CalendarImportSheet(commands: model.taskCommands, source: fixture, onClose: {}, onImported: { _ in }),
+                          520, 600, granted ? "calendar" : "calendar-denied", titled: true)
+                XCTAssertEqual(fixture.requests, 1)
+                XCTAssertEqual(fixture.queries, granted ? 1 : 0)
+            }
+        }
+        XCTAssertEqual(model.taskList.tasks.map(\.id), [id])
+    }
+
     private func capture<V: View>(_ view: V, size: NSSize, scheme: ColorScheme, name: String, titled: Bool = false,
                                   scrollBy: CGFloat? = nil, scrollIndex: Int = 0) throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("deadliner-snapshots", isDirectory: true)
@@ -581,6 +742,70 @@ final class TaskListSnapshotTests: XCTestCase {
         let rep = try XCTUnwrap(target.bitmapImageRepForCachingDisplay(in: target.bounds))
         target.cacheDisplay(in: target.bounds, to: rep)
         window.orderOut(nil)
+        try saveSnapshot(rep, directory: directory, name: name)
+    }
+
+    /// Liquid Glass 由窗口合成器绘制。只读取 TestHost 自己创建的这一个窗口，不读取整个屏幕或其他应用。
+    private func captureGlass<V: View>(_ view: V, size: NSSize, scheme: ColorScheme, name: String, titled: Bool = false) async throws {
+        guard #available(macOS 26.0, *) else {
+            return try capture(view, size: size, scheme: scheme, name: name, titled: titled)
+        }
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("deadliner-snapshots", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let hosting = NSHostingView(rootView: view)
+        let style: NSWindow.StyleMask = titled ? [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView] : [.borderless]
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: style, backing: .buffered, defer: false)
+        if titled {
+            hosting.sceneBridgingOptions = .all
+            window.toolbarStyle = .unified
+        }
+        window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
+        window.contentView = hosting
+        // ScreenCaptureKit 要求窗口与显示器有交集。置于桌面后面，不盖住用户窗口或接收点击。
+        window.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopWindow)) - 1)
+        window.ignoresMouseEvents = true
+        window.center()
+        window.orderBack(nil)
+        defer { window.orderOut(nil) }
+        hosting.layoutSubtreeIfNeeded()
+        window.displayIfNeeded()
+        try await _Concurrency.Task.sleep(for: .milliseconds(titled ? 1_200 : 500))
+        let list = try await SCShareableContent.currentProcess
+        let own = try XCTUnwrap(list.windows.first { $0.windowID == CGWindowID(window.windowNumber) })
+        let filter = SCContentFilter(desktopIndependentWindow: own)
+        let config = SCStreamConfiguration()
+        config.width = Int(window.frame.width * window.backingScaleFactor)
+        config.height = Int(window.frame.height * window.backingScaleFactor)
+        config.showsCursor = false
+        config.ignoreShadowsSingleWindow = true
+        let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
+        try saveSnapshot(NSBitmapImageRep(cgImage: image), directory: directory, name: name)
+    }
+
+    private func saveSnapshot(_ rep: NSBitmapImageRep, directory: URL, name: String) throws {
+        if name.hasPrefix("menubar-dashboard-") || name.hasPrefix("menubar-list-") {
+            // 系统玻璃在离屏缓存中有时只剩下面几个命令。检查上半部确有内容，而非空 PNG。
+            var colors = Set<Int>()
+            for y in stride(from: rep.pixelsHigh / 10, to: rep.pixelsHigh / 2, by: 7) {
+                for x in stride(from: rep.pixelsWide / 5, to: rep.pixelsWide * 4 / 5, by: 7) {
+                    if let c = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB), c.alphaComponent > 0.8 {
+                        colors.insert(Int(c.redComponent * 255) << 16 | Int(c.greenComponent * 255) << 8 | Int(c.blueComponent * 255))
+                    }
+                }
+            }
+            XCTAssertGreaterThan(colors.count, 40, "\(name) 菜单栏主体未被捕获")
+        }
+        if name.hasPrefix("sheet-") {
+            var colors = Set<Int>()
+            for y in stride(from: rep.pixelsHigh / 12, to: rep.pixelsHigh, by: 5) {
+                for x in stride(from: 0, to: rep.pixelsWide, by: 5) {
+                    if let c = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB), c.alphaComponent > 0.8 {
+                        colors.insert(Int(c.redComponent * 255) << 16 | Int(c.greenComponent * 255) << 8 | Int(c.blueComponent * 255))
+                    }
+                }
+            }
+            XCTAssertGreaterThan(colors.count, 20, name)
+        }
         let url = directory.appendingPathComponent("\(name).png")
         try XCTUnwrap(rep.representation(using: .png, properties: [:])).write(to: url)
         print("SNAPSHOT \(url.path)")

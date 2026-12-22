@@ -15,16 +15,32 @@ extension TaskListStore {
             delete: { self.pendingDelete = task },
             postpone: { amount, hours in self.perform { try commands.postpone(task.id, amount: amount, inHours: hours) } },
             select: select ?? {},
-            share: {
-                self.perform {
-                    try commands.copyShareLink(task.id)
-                    self.show(notice: String(localized: "已复制「\(task.title)」的分享链接"))
-                }
-            },
+            share: { self.copyLink(task.id, commands: commands, format: .full, title: task.title) },
+            shareAndroid: { self.copyLink(task.id, commands: commands, format: .android, title: task.title) },
             detail: { self.detail = .init(id: task.id) },
             tap: tapOpensDetail ? { self.detail = .init(id: task.id) } : nil,
             addToCalendar: { self.addToCalendar(task.id, commands: commands) }
         )
+    }
+
+    func copyLink(_ uid: String, commands: TaskCommands, format: TaskShareLink.Format, title: String? = nil,
+                  pasteboard: NSPasteboard = .general) {
+        shareWork?.cancel()
+        let previous = pasteboard.changeCount
+        shareWork = _Concurrency.Task { [weak self] in
+            do {
+                let link = try await commands.shareLink(uid, format: format)
+                guard let self, !_Concurrency.Task.isCancelled else { return }
+                guard previous == pasteboard.changeCount, TaskShareLink.copy(link, to: pasteboard) else {
+                    actionError = String(localized: "剪贴板已更改或不可用，请重新复制。")
+                    return
+                }
+                TaskShareLink.lastCopied = link
+                show(notice: title.map { String(localized: "已复制「\($0)」的分享链接") } ?? String(localized: "已复制分享链接"))
+            } catch {
+                if !_Concurrency.Task.isCancelled { self?.actionError = error.localizedDescription }
+            }
+        }
     }
 
     /// 保存到系统日历，结果用底部提示告知。
@@ -86,12 +102,8 @@ struct TaskSheets: ViewModifier {
                                     store.detail = nil
                                 },
                                 onAddToCalendar: { store.addToCalendar(request.id, commands: commands) },
-                                onShare: {
-                                    store.perform {
-                                        try commands.copyShareLink(request.id)
-                                        store.show(notice: String(localized: "已复制分享链接"))
-                                    }
-                                },
+                                onShare: { store.copyLink(request.id, commands: commands, format: .full) },
+                                onShareAndroid: { store.copyLink(request.id, commands: commands, format: .android) },
                                 onClose: { store.detail = nil })
                 .deadlinerTheme()
             }
@@ -131,5 +143,16 @@ struct NoticeCapsule: View {
             .deadlinerGlass(in: Capsule())
             .padding(.bottom, 24)
             .transition(.move(edge: .bottom).combined(with: .opacity))
+    }
+}
+
+extension View {
+    func confirmAndroidLink(_ showing: Binding<Bool>, action: @escaping () -> Void) -> some View {
+        confirmationDialog("复制 Android v6 链接？", isPresented: showing, titleVisibility: .visible) {
+            Button("复制分享链接", action: action)
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("只分享任务标题、截止时间（精确到分钟）和备注。开始时间、星标、分类和子任务不会传递。")
+        }
     }
 }

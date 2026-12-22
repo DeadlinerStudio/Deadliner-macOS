@@ -26,6 +26,37 @@ final class ParityFeaturesTests: XCTestCase {
         Calendar.current.date(from: DateComponents(year: 2026, month: 11, day: day, hour: hour, minute: minute))!
     }
 
+    func testCalendarWhitespaceTitlesImportAndKeepNotesAfterReopening() throws {
+        let commands = TaskCommands(database: container.database, writes: container.writes) {}
+        let event = CalendarBridge.Event(id: "blank", title: " \t\n　", start: date(18, 19), end: date(18, 20),
+                                         isAllDay: false, notes: "QA notes", calendarId: "test", calendarTitle: "QA")
+        let draft = CalendarBridge.draft(from: event)
+        XCTAssertEqual(draft.title, localizedExpectation("日历事件", "Calendar event"))
+        let id = try commands.save(draft)
+        container.close()
+        container = MacCoreContainer(databaseURL: directory.appendingPathComponent(MacCoreContainer.databaseFileName),
+                                     deviceId: "macos-test-device")
+        let item = try XCTUnwrap(TaskCommands(database: container.database) {}.item(id))
+        XCTAssertEqual(item.title, draft.title)
+        XCTAssertEqual(item.note, event.notes)
+        XCTAssertEqual(item.startAt, event.start)
+        XCTAssertEqual(item.dueAt, event.end)
+    }
+
+    func testCalendarRangeShowsLastDayForOvernightAndMultiDayEvents() {
+        func label(start: Date, end: Date, allDay: Bool) -> String {
+            CalendarImportSheet.time(.init(id: "range", title: "QA", start: start, end: end,
+                                            isAllDay: allDay, notes: "", calendarId: "test", calendarTitle: "QA"))
+        }
+        let overnight = label(start: date(18, 23), end: date(19, 1), allDay: false)
+        XCTAssertTrue(overnight.contains(date(19, 1).formatted(.dateTime.month().day().weekday(.abbreviated).hour().minute())), overnight)
+        let allDay = label(start: date(18, 0), end: date(21, 0), allDay: true)
+        XCTAssertTrue(allDay.contains(date(20, 0).formatted(.dateTime.month().day().weekday(.abbreviated))), allDay)
+        XCTAssertFalse(allDay.contains(date(21, 0).formatted(.dateTime.month().day().weekday(.abbreviated))))
+        XCTAssertFalse(label(start: date(18, 0), end: date(19, 0), allDay: true).contains(" – "))
+        XCTAssertTrue(label(start: date(18, 9), end: date(18, 10), allDay: false).hasSuffix(date(18, 10).formatted(.dateTime.hour().minute())))
+    }
+
     // MARK: - 分享链接
 
     /// 按安卓 `DeadlinerURLScheme` 的算法（JDK 的 PBKDF2 / AES-GCM / Deflate）生成的链接，内容是安卓 `DDLItem` 的 JSON。
@@ -115,9 +146,9 @@ final class ParityFeaturesTests: XCTestCase {
                      task("无截止", due: nil), task("已完成", due: date(15, 10), state: .completed)]
         let counts = DailySummary.counts(tasks, at: date(15, 9))
         XCTAssertEqual(counts, .init(dueToday: 1, overdue: 1, inProgress: 2))
-        XCTAssertEqual(DailySummary.title(counts), "今日任务概览 - 1 个任务今日到期")
-        XCTAssertEqual(DailySummary.title(.init()), "今日任务概览")
-        XCTAssertEqual(DailySummary.body(counts), "🔥逾期 1 ｜ ⌛️进行中 2")
+        XCTAssertEqual(DailySummary.title(counts), localizedExpectation("今日任务概览 - 1 个任务今日到期", "Today's tasks - 1 task due today"))
+        XCTAssertEqual(DailySummary.title(.init()), localizedExpectation("今日任务概览", "Today's tasks"))
+        XCTAssertEqual(DailySummary.body(counts), localizedExpectation("🔥逾期 1 ｜ ⌛️进行中 2", "🔥 Overdue 1 | ⌛️ In progress 2"))
     }
 
     // MARK: - 临近提醒提前时间
@@ -131,14 +162,14 @@ final class ParityFeaturesTests: XCTestCase {
         let threeHours = MacNotificationGateway.derivingNearby([due, coreNearby], options: .init(nearby: true, due: true, nearbyHours: 3), now: now)
         XCTAssertEqual(threeHours.map(\.kind), ["TASK_NEARBY", "TASK_DUE"])
         XCTAssertEqual(threeHours.first?.fireAt, date(16, 12))
-        XCTAssertTrue(threeHours.first?.body.hasPrefix("还有 3 小时到期") == true)
+        XCTAssertTrue(threeHours.first?.body.hasPrefix(localizedExpectation("还有 3 小时到期", "Due in 3 hours")) == true)
         XCTAssertEqual(threeHours.first?.id, "deadliner.nearby.k1")
         // 只要临近提醒：去掉到期提醒；已经过了的临近时间不排。
         let onlyNearby = MacNotificationGateway.derivingNearby([due], options: .init(nearby: true, due: false, nearbyHours: 72), now: now)
         XCTAssertTrue(onlyNearby.isEmpty)
         XCTAssertEqual(MacNotificationGateway.derivingNearby([due], options: .init(nearby: false, due: true, nearbyHours: 24), now: now), [due])
-        XCTAssertEqual(TaskReminderOptions.phrase(hours: 48), "2 天")
-        XCTAssertEqual(TaskReminderOptions.phrase(hours: 6), "6 小时")
+        XCTAssertEqual(TaskReminderOptions.phrase(hours: 48), localizedExpectation("2 天", "2 days"))
+        XCTAssertEqual(TaskReminderOptions.phrase(hours: 6), localizedExpectation("6 小时", "6 hours"))
 
         // 23:59 截止：提前 2 天的临近提醒移到那天的白天；提前不到一天的保持原时间。
         let endOfDay = PlannedNotification(id: "deadliner.k2", ownerUid: "t2", kind: "TASK_DUE", title: "示例2", body: "已到截止时间",
@@ -147,7 +178,7 @@ final class ParityFeaturesTests: XCTestCase {
             MacNotificationGateway.derivingNearby([endOfDay], options: .init(nearby: true, due: false, nearbyHours: 48), now: now),
             options: .init(daytime: true, daytimeMinutes: 9 * 60), now: now)
         XCTAssertEqual(twoDays.first?.fireAt, date(16, 9))
-        XCTAssertEqual(twoDays.first?.body, "2 天后 23:59 截止")
+        XCTAssertEqual(twoDays.first?.body, localizedExpectation("2 天后 23:59 截止", "Due at 23:59 in 2 days"))
         let sameDay = NotificationShaping.apply(
             MacNotificationGateway.derivingNearby([endOfDay], options: .init(nearby: true, due: false, nearbyHours: 3), now: now),
             options: .init(daytime: true, daytimeMinutes: 9 * 60), now: now)
@@ -208,7 +239,7 @@ final class ParityFeaturesTests: XCTestCase {
         try model.taskCommands.toggleComplete(a)
         try model.taskCommands.toggleComplete(b)   // 1 秒内连续完成：合并成一条
         XCTAssertEqual(model.undoCompletion?.ids, [a, b])
-        XCTAssertEqual(model.undoCompletion?.title, "2 个任务")
+        XCTAssertEqual(model.undoCompletion?.title, localizedExpectation("2 个任务", "2 tasks"))
         XCTAssertEqual(model.celebration, 2)
         model.undoLastCompletion()
         XCTAssertNil(model.undoCompletion)
@@ -240,7 +271,7 @@ final class ParityFeaturesTests: XCTestCase {
         let allDay = CalendarBridge.Event(id: "2", title: "", start: date(18, 0), end: date(20, 0), isAllDay: true,
                                           notes: "", calendarId: "c", calendarTitle: "工作")
         let fromAllDay = CalendarBridge.draft(from: allDay)
-        XCTAssertEqual(fromAllDay.title, "日历事件")
+        XCTAssertEqual(fromAllDay.title, localizedExpectation("日历事件", "Calendar event"))
         XCTAssertEqual(fromAllDay.dueAt, date(19, 23, 59))
         XCTAssertEqual(fromAllDay.startAt, date(18, 0))
     }
@@ -307,13 +338,13 @@ final class ParityFeaturesTests: XCTestCase {
         XCTAssertEqual(weekly?.habitDraft.goalWindow, .week)
         XCTAssertEqual(weekly?.habitDraft.targetCount, 3)
         XCTAssertEqual(weekly?.habitDraft.reminderEnabled, true)
-        XCTAssertEqual(LifiAssistantStore.phaseText(agent: "Lifi", phase: "deciding"), "Lifi 正在思考…")
+        XCTAssertEqual(LifiAssistantStore.phaseText(agent: "Lifi", phase: "deciding"), localizedExpectation("Lifi 正在思考…", "Lifi is thinking…"))
     }
 
     // MARK: - 显示大小
 
     func testDisplayScaleOptions() {
-        XCTAssertEqual(DisplayScale.allCases.map(\.title), ["更紧凑", "稍紧凑", "标准", "稍大", "更大"])
+        XCTAssertEqual(DisplayScale.allCases.map(\.title), localizedExpectation(["更紧凑", "稍紧凑", "标准", "稍大", "更大"], ["More compact", "Slightly compact", "Standard", "Slightly larger", "Larger"]))
         XCTAssertEqual(DisplayScale.standard.factor, 1)
         XCTAssertTrue(DisplayScale.allCases.map(\.factor) == DisplayScale.allCases.map(\.factor).sorted())
     }

@@ -51,6 +51,7 @@ final class TaskListStore {
     var pendingDelete: TaskItem?
     var actionError: String?
     var notice: String?
+    @ObservationIgnored var shareWork: _Concurrency.Task<Void, Never>?
 
     struct DetailRequest: Identifiable {
         let id: String
@@ -63,7 +64,6 @@ final class TaskListStore {
 
     @ObservationIgnored private let database: DeadlinerDatabase
     @ObservationIgnored private var bridge: IosTaskListStateBridge?
-    @ObservationIgnored private var coreTasks: [TaskItem] = []
 
     init(database: DeadlinerDatabase) {
         self.database = database
@@ -76,8 +76,11 @@ final class TaskListStore {
         self.bridge = bridge
         loadCategories()
         // Core 在主线程回调（Dispatchers.Main）。
-        bridge.start { [weak self] state in
-            MainActor.assumeIsolated { self?.apply(state) }
+        bridge.start { [weak self, weak bridge] state in
+            MainActor.assumeIsolated {
+                guard let self, let bridge, self.bridge === bridge else { return }
+                self.apply(state)
+            }
         }
     }
 
@@ -88,14 +91,17 @@ final class TaskListStore {
     }
 
     func stop() {
-        bridge?.close()
+        shareWork?.cancel()
+        shareWork = nil
+        let old = bridge
         bridge = nil
+        old?.close()
     }
 
     /// 经过搜索、分类筛选和排序后用于显示的任务。
     var visibleTasks: [TaskItem] {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        var filtered = query.isEmpty ? coreTasks : coreTasks.filter {
+        var filtered = query.isEmpty ? tasks : tasks.filter {
             $0.title.localizedCaseInsensitiveContains(query) || $0.note.localizedCaseInsensitiveContains(query)
         }
         if let categoryFilter {
@@ -118,15 +124,17 @@ final class TaskListStore {
     private func apply(_ state: TaskListUiState) {
         isLoading = state.isLoading
         errorMessage = state.error
-        coreTasks = state.tasks
+        tasks = state.tasks
             .filter { !$0.isDeleted && TaskStateMachine.shared.isVisibleInMainList(state: $0.state) }
             .map(TaskItem.init(core:))
-        tasks = coreTasks
     }
 
     private func loadCategories() {
         let list = database.categories.list().filter { !$0.isDeleted }.map(CategoryItem.init(core:))
         categories = Dictionary(list.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        if let categoryFilter, categoryFilter != Self.uncategorized, categories[categoryFilter] == nil {
+            self.categoryFilter = nil
+        }
     }
 
     /// 与 Core `TaskListViewModel.getFilteredTasks` 相同：进行中在前，标星在前，再按所选字段，最后按创建时间。

@@ -22,10 +22,12 @@ final class CaptureStore {
     static let mergeSeparator = "\n\n---\n\n"
 
     @ObservationIgnored private let database: DeadlinerDatabase
+    let writes: CoreWriteScope
     @ObservationIgnored private let didChange: () -> Void
 
-    init(database: DeadlinerDatabase, didChange: @escaping () -> Void = {}) {
+    init(database: DeadlinerDatabase, writes: CoreWriteScope = CoreWriteScope(), didChange: @escaping () -> Void = {}) {
         self.database = database
+        self.writes = writes
         self.didChange = didChange
     }
 
@@ -54,37 +56,92 @@ final class CaptureStore {
         return uid
     }
 
-    func update(_ id: String, text: String) {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, let item = database.captures.find(uid: id) else { return }
-        database.captures.update(item: item.doCopy(uid: item.uid, text: trimmed, source: item.source, createdAt: item.createdAt,
-                                                   updatedAt: CoreClock.now(), isConsumed: item.isConsumed, isDeleted: item.isDeleted))
-        changed()
+    /// 编辑窗口打开后如果另一端也改过正文，留给用户决定是否另存，不覆盖任一版本。
+    @discardableResult
+    func update(_ id: String, text: String, expectedText: String? = nil) -> Bool {
+        writes.perform { [self] in
+            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { return false }
+            if let expectedText, trimmed == expectedText.trimmingCharacters(in: .whitespacesAndNewlines) {
+                refresh()
+                return true
+            }
+            guard let item = database.captures.find(uid: id), !item.isDeleted, !item.isConsumed,
+                  expectedText == nil || item.text == expectedText || item.text == trimmed else { refresh(); return false }
+            if item.text == trimmed { refresh(); return true }
+            database.captures.update(item: item.doCopy(uid: item.uid, text: trimmed, source: item.source, createdAt: item.createdAt,
+                                                       updatedAt: CoreClock.now(), isConsumed: item.isConsumed, isDeleted: item.isDeleted))
+            changed()
+            return true
+        }
     }
 
-    func delete(_ ids: [String]) {
-        let now = CoreClock.now()
-        ids.forEach { database.captures.delete(uid: $0, updatedAt: now) }
-        changed()
+    @discardableResult
+    func delete(_ ids: [String], expected: [String: String]? = nil) -> Bool {
+        writes.perform { [self] in
+            let now = CoreClock.now()
+            var allMatched = true
+            for id in Set(ids) {
+                guard let item = database.captures.find(uid: id), !item.isDeleted, !item.isConsumed else { continue }
+                if let expected, expected[id] != item.text { allMatched = false; continue }
+                database.captures.delete(uid: id, updatedAt: now)
+            }
+            changed()
+            return allMatched
+        }
     }
 
     /// 整理成任务或习惯后标记为已整理，从列表中移除（与 Core `markConsumed` 相同）。
-    func markConsumed(_ id: String) {
-        guard let item = database.captures.find(uid: id) else { return }
-        database.captures.update(item: item.doCopy(uid: item.uid, text: item.text, source: item.source, createdAt: item.createdAt,
-                                                   updatedAt: CoreClock.now(), isConsumed: true, isDeleted: item.isDeleted))
-        changed()
+    @discardableResult
+    func markConsumed(_ id: String, expectedText: String? = nil) -> Bool {
+        writes.perform { [self] in
+            guard let item = database.captures.find(uid: id), !item.isDeleted, !item.isConsumed else { refresh(); return true }
+            guard expectedText == nil || item.text == expectedText else { refresh(); return false }
+            database.captures.update(item: item.doCopy(uid: item.uid, text: item.text, source: item.source, createdAt: item.createdAt,
+                                                       updatedAt: CoreClock.now(), isConsumed: true, isDeleted: item.isDeleted))
+            changed()
+            return true
+        }
+    }
+
+    /// 仅在用户打开历史列表时读取。已整理不等于转化失败，不自动还原或重新创建任务。
+    func organizedIdeas() -> [Idea] {
+        database.captures.list().filter { $0.isConsumed && !$0.isDeleted }
+            .map { Idea(id: $0.uid, text: $0.text, createdAt: CoreDates.parseInstant($0.createdAt),
+                        updatedAt: CoreDates.parseInstant($0.updatedAt)) }
+            .sorted { ($0.updatedAt ?? .distantPast) > ($1.updatedAt ?? .distantPast) }
+    }
+
+    /// 保留来源、原始时间和标识。拒绝覆盖另一窗口已经处理或改动的版本。
+    @discardableResult
+    func restore(_ idea: Idea) -> Bool {
+        writes.perform { [self] in
+            guard let item = database.captures.find(uid: idea.id), item.isConsumed, !item.isDeleted,
+                  item.text == idea.text, CoreDates.parseInstant(item.updatedAt) == idea.updatedAt else {
+                refresh()
+                return false
+            }
+            database.captures.update(item: item.doCopy(uid: item.uid, text: item.text, source: item.source,
+                                                       createdAt: item.createdAt, updatedAt: CoreClock.now(),
+                                                       isConsumed: false, isDeleted: false))
+            changed()
+            return true
+        }
     }
 
     /// 合并选中的灵感，返回新灵感的 ID 和文字。只选一条时不合并，直接返回它。
     func merge(_ ids: Set<String>) -> (id: String, text: String)? {
-        let selected = items.filter { ids.contains($0.id) }.sorted { ($0.createdAt ?? .distantPast) < ($1.createdAt ?? .distantPast) }
-        guard let first = selected.first else { return nil }
-        if selected.count == 1 { return (first.id, first.text) }
-        let text = selected.map { $0.text.trimmingCharacters(in: .whitespacesAndNewlines) }.joined(separator: Self.mergeSeparator)
-        guard let uid = create(text) else { return nil }
-        delete(selected.map(\.id))
-        return (uid, text)
+        writes.perform { [self] in
+            // 列表可能早于其他窗口或同步写入。合并前取回最新正文，忽略已删除和已整理项。
+            refresh()
+            let selected = items.filter { ids.contains($0.id) }.sorted { ($0.createdAt ?? .distantPast) < ($1.createdAt ?? .distantPast) }
+            guard let first = selected.first else { return nil }
+            if selected.count == 1 { return (first.id, first.text) }
+            let text = selected.map { $0.text.trimmingCharacters(in: .whitespacesAndNewlines) }.joined(separator: Self.mergeSeparator)
+            guard let uid = create(text) else { return nil }
+            delete(selected.map(\.id), expected: Dictionary(uniqueKeysWithValues: selected.map { ($0.id, $0.text) }))
+            return (uid, text)
+        }
     }
 
     /// 把灵感拆成标题（第一行，最多 60 个字）和备注（其余部分），用于预填编辑器。
@@ -101,7 +158,9 @@ final class CaptureStore {
     }
 
     private func changed() {
-        refresh()
-        didChange()
+        writes.afterWrite { [self] in
+            refresh()
+            didChange()
+        }
     }
 }

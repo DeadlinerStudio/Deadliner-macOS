@@ -65,8 +65,8 @@ final class SyncTests: XCTestCase {
         deviceA = MacCoreContainer(databaseURL: directory.appendingPathComponent("a.db"), deviceId: "device-a")
         deviceB = MacCoreContainer(databaseURL: directory.appendingPathComponent("b.db"), deviceId: "device-b")
         defaults = UserDefaults(suiteName: "deadliner-sync-tests-\(UUID().uuidString)")
-        syncA = SyncController(database: deviceA.database, defaults: defaults) {}
-        syncB = SyncController(database: deviceB.database, defaults: defaults) {}
+        syncA = SyncController(database: deviceA.database, defaults: defaults, prepareForSync: deviceA.prepareForSync) {}
+        syncB = SyncController(database: deviceB.database, defaults: defaults, prepareForSync: deviceB.prepareForSync) {}
         syncA.configureForTesting(transport: cloud)
         syncB.configureForTesting(transport: cloud)
     }
@@ -99,6 +99,7 @@ final class SyncTests: XCTestCase {
         try await sync(syncA)
         try await sync(syncB)
         XCTAssertTrue(deviceB.database.tasks.list().filter { $0.uid == uid && !$0.isDeleted }.isEmpty, "删除应同步到 B")
+        XCTAssertEqual(deviceB.database.tasks.find(uid: uid)?.subtasks, [])
     }
 
     func testHabitRecordsAndCategoriesSync() async throws {
@@ -115,6 +116,353 @@ final class SyncTests: XCTestCase {
         XCTAssertEqual(deviceB.database.categories.find(uid: categoryUid)?.name, "同步分类")
         XCTAssertEqual(deviceB.database.habits.find(uid: habitUid)?.categoryUid, categoryUid)
         XCTAssertFalse(deviceB.database.habits.records(habitUid: habitUid).isEmpty, "打卡记录应同步到 B")
+    }
+
+    // Inspect the children, since both lists already filter deleted parents.
+    func testRemoteTaskTombstoneMatchesLocalDeleteThroughReplayAndReopen() throws {
+        syncA.stop()
+        syncB.stop()
+        let source = deviceA.database
+        let target = deviceB.database
+        let commands = TaskCommands(database: source, writes: deviceA.writes) {}
+        let kept = try commands.save(TaskDraft(title: "unrelated", subtasks: [
+            .init(id: "keep", content: "unchanged", isCompleted: false)
+        ]))
+        let uid = try commands.save(TaskDraft(title: "parent", subtasks: [
+            .init(id: "x", content: "open", isCompleted: false),
+            .init(id: "y", content: "done", isCompleted: true)
+        ]))
+        let original = try transfer(from: source, to: target)
+        XCTAssertEqual(target.tasks.find(uid: uid)?.subtasks.count, 2)
+        let updatedAt = CoreClock.instant(Date().addingTimeInterval(60))
+        _ = source.tasks.delete(uid: uid, updatedAt: updatedAt)
+        let removed = try transfer(from: source, to: target)
+        XCTAssertEqual(target.tasks.find(uid: uid)?.isDeleted, true)
+        XCTAssertEqual(target.tasks.find(uid: uid)?.subtasks, [])
+        XCTAssertEqual(target.tasks.find(uid: kept), source.tasks.find(uid: kept))
+        let before = target.changeLog.pending()
+        for replay in [removed, original] {
+            let result = target.sync.mergeRemotePayload(remotePayload: replay)
+            XCTAssertNil(result.failureMessage)
+            XCTAssertEqual(result.remoteApplied, 0)
+        }
+        XCTAssertEqual(target.changeLog.pending(), before)
+        let url = deviceB.databaseURL
+        deviceB.close()
+        let reopened = MacCoreContainer(databaseURL: url, deviceId: "device-b")
+        defer { reopened.close() }
+        XCTAssertEqual(reopened.database.tasks.find(uid: uid), source.tasks.find(uid: uid))
+        XCTAssertEqual(reopened.database.tasks.find(uid: kept), source.tasks.find(uid: kept))
+        XCTAssertEqual(reopened.database.changeLog.pending(), before)
+    }
+
+    func testRemoteHabitTombstoneRetiresLiveCheckInsOnly() throws {
+        syncA.stop()
+        syncB.stop()
+        let source = deviceA.database
+        let target = deviceB.database
+        let commands = HabitCommands(database: source, writes: deviceA.writes) {}
+        let uid = try commands.save(HabitDraft(name: "one"))
+        let kept = try commands.save(HabitDraft(name: "two"))
+        let today = HabitDates.string(Date())
+        let stamp = CoreClock.now()
+        let first = CoreClock.instant(Date().addingTimeInterval(60))
+        let second = CoreClock.instant(Date().addingTimeInterval(120))
+        func record(_ id: String, _ parent: String, deleted: Bool = false) -> HabitRecord {
+            HabitRecord(uid: id, habitUid: parent, occurredOn: today, count: 1, status: .completed,
+                        createdAt: stamp, updatedAt: deleted ? first : stamp, isDeleted: deleted)
+        }
+        source.habits.saveRecord(record: record("earlier", uid), operation: .insert)
+        source.habits.saveRecord(record: record("live", uid), operation: .insert)
+        source.habits.saveRecord(record: record("other", kept), operation: .insert)
+        let original = try transfer(from: source, to: target)
+        XCTAssertEqual(target.habits.allRecords().count, 3)
+        source.habits.saveRecord(record: record("earlier", uid, deleted: true), operation: .delete_)
+        _ = try transfer(from: source, to: target)
+        XCTAssertEqual(target.habits.records(habitUid: uid).count, 1)
+        let previous = try XCTUnwrap(target.habits.recordsIncludingDeleted(habitUid: uid).first { $0.isDeleted })
+        source.habits.delete(uid: uid, updatedAt: second)
+        let pending = target.changeLog.pending()
+        let removed = try transfer(from: source, to: target)
+        for replay in [removed, original] {
+            let result = target.sync.mergeRemotePayload(remotePayload: replay)
+            XCTAssertNil(result.failureMessage)
+            XCTAssertEqual(result.remoteApplied, 0)
+            XCTAssertTrue(target.habits.records(habitUid: uid).isEmpty)
+            XCTAssertEqual(target.habits.allRecords(), source.habits.allRecords())
+            XCTAssertEqual(target.habits.records(habitUid: kept), [record("other", kept)])
+            let history = target.habits.recordsIncludingDeleted(habitUid: uid)
+            XCTAssertEqual(history.first { $0.uid == previous.uid }, previous)
+            XCTAssertEqual(history.first { $0.uid == "live" }?.updatedAt, second)
+            XCTAssertEqual(history.filter(\.isDeleted).count, 2)
+        }
+        XCTAssertEqual(target.changeLog.pending(), pending)
+    }
+
+    func testFreshLocalEditMustNotBeReplacedByOlderRemoteEditOrDeletion() throws {
+        syncA.stop()
+        syncB.stop()
+        let source = deviceA.database
+        let target = deviceB.database
+        let t1 = "2026-10-25T02:30:01.000Z"
+        let t2 = "2026-10-25T02:30:02.000Z"
+        let t3 = "2026-10-25T02:30:03.000Z"
+        let t4 = "2026-10-25T02:30:04.000Z"
+        func task(_ id: String, _ stamp: String) -> Task_ {
+            Task_(uid: id, title: "title \(stamp)", note: "note \(stamp)", startAt: nil, dueAt: nil,
+                  state: .active, completedAt: nil, categoryUid: nil, isStarred: false, calendarEventId: nil,
+                  createdAt: t1, updatedAt: stamp, isDeleted: false, subtasks: [])
+        }
+        let ids = ["offline-edit", "offline-delete", "offline-newer"]
+        for id in ids { source.tasks.create(task: task(id, t1)) }
+        _ = try transfer(from: source, to: target)
+        source.tasks.update(task: task(ids[0], t2))
+        _ = source.tasks.delete(uid: ids[1], updatedAt: t2)
+        source.tasks.update(task: task(ids[2], t4))
+        for id in ids { target.tasks.update(task: task(id, t3)) }
+        let pending = target.changeLog.pending()
+        _ = try transfer(from: source, to: target)
+        XCTAssertEqual(target.tasks.find(uid: ids[0]), task(ids[0], t3))
+        XCTAssertEqual(target.tasks.find(uid: ids[1]), task(ids[1], t3))
+        XCTAssertEqual(target.tasks.find(uid: ids[2]), task(ids[2], t4))
+        XCTAssertEqual(target.changeLog.pending(), pending)
+        _ = try transfer(from: target, to: source)
+        for id in ids { XCTAssertEqual(target.tasks.find(uid: id), source.tasks.find(uid: id)) }
+    }
+
+    func testSameMillisecondChangesAndDeletionPropagateWithoutReplayInflation() throws {
+        syncA.stop()
+        syncB.stop()
+        let source = deviceA.database
+        let target = deviceB.database
+        let t = "2026-10-25T02:30:02.123Z"
+        func task(_ id: String, _ title: String, child: String = "child") -> Task_ {
+            let item = TaskSubtask(uid: id + "-sub", taskUid: id, content: child, isCompleted: false,
+                                   sortOrder: 0, createdAt: t, updatedAt: t, isDeleted: false)
+            return Task_(uid: id, title: title, note: "", startAt: nil, dueAt: nil, state: .active, completedAt: nil,
+                         categoryUid: nil, isStarred: false, calendarEventId: nil, createdAt: t, updatedAt: t,
+                         isDeleted: false, subtasks: [item])
+        }
+        let ids = ["title", "subtask", "delete"]
+        for id in ids { source.tasks.create(task: task(id, "old")) }
+        let old = try transfer(from: source, to: target)
+        source.tasks.update(task: task(ids[0], "edited"))
+        source.tasks.update(task: task(ids[1], "old", child: "edited"))
+        _ = source.tasks.delete(uid: ids[2], updatedAt: t)
+        let latest = try transfer(from: source, to: target)
+        for replay in [old, latest, old, latest] {
+            let result = target.sync.mergeRemotePayload(remotePayload: replay)
+            XCTAssertNil(result.failureMessage)
+            XCTAssertEqual(result.remoteApplied, 0)
+            XCTAssertEqual(source.sync.mergeRemotePayload(remotePayload: result.payload).remoteApplied, 0)
+        }
+        XCTAssertEqual(target.tasks.find(uid: ids[0])?.title, "edited")
+        XCTAssertEqual(target.tasks.find(uid: ids[1])?.subtasks.first?.content, "edited")
+        XCTAssertEqual(target.tasks.find(uid: ids[2])?.isDeleted, true)
+        XCTAssertEqual(target.tasks.find(uid: ids[2])?.subtasks.count, 0)
+        target.tasks.update(task: task(ids[0], "edit on receiver"))
+        _ = try transfer(from: target, to: source)
+        XCTAssertEqual(source.tasks.find(uid: ids[0])?.title, "edit on receiver")
+    }
+
+    func testFreshLocalWritesAfterClockRollbackAcrossRepositories() throws {
+        syncA.stop()
+        syncB.stop()
+        let a = deviceA.database
+        let b = deviceB.database
+        let t1 = "2026-10-25T02:30:01.000Z"
+        let t2 = "2026-10-25T02:30:03.000Z"
+        let t3 = "2026-10-25T02:30:02.500Z" // The device clock stepped backwards.
+        func fragment(_ body: String, _ stamp: String) -> MemoryFragment {
+            MemoryFragment(uid: "fragment", content: body, category: "QA", createdAt: t1, importance: 1,
+                           updatedAt: stamp, isDeleted: false)
+        }
+        func idea(_ body: String, _ stamp: String) -> CaptureItem {
+            CaptureItem(uid: "idea", text: body, source: .manual, createdAt: t1, updatedAt: stamp, isConsumed: false, isDeleted: false)
+        }
+        func profile(_ body: String, _ stamp: String) -> UserProfile {
+            UserProfile(uid: "profile", nickname: body, avatarFileName: nil, tier: .free, createdAt: t1, updatedAt: stamp, isDeleted: false)
+        }
+        func category(_ body: String, _ stamp: String) -> Category_ {
+            Category_(uid: "category", name: body, iconKey: "flag", colorHex: "#33CC00", isPreset: false,
+                      sortOrder: 20, createdAt: t1, updatedAt: stamp, isDeleted: false)
+        }
+        a.captures.create(item: idea("first", t2))
+        a.profiles.create(profile: profile("first", t2))
+        a.categories.create(category: category("first", t2))
+        a.memory.create(fragment: fragment("first", t2))
+        let original = try transfer(from: a, to: b)
+        b.captures.update(item: idea("second", t3))
+        b.profiles.update(profile: profile("second", t3))
+        b.categories.update(category: category("second", t3))
+        b.memory.update(fragment: fragment("second", t3))
+        let latest = try transfer(from: b, to: a)
+        for db in [a, b] {
+            for snapshot in [original, latest] {
+                XCTAssertEqual(db.sync.mergeRemotePayload(remotePayload: snapshot).remoteApplied, 0)
+            }
+            XCTAssertEqual(db.captures.find(uid: "idea"), idea("second", t3))
+            XCTAssertEqual(db.profiles.find(uid: "profile"), profile("second", t3))
+            XCTAssertEqual(db.categories.find(uid: "category")?.name, "second")
+            XCTAssertEqual(db.memory.find(uid: "fragment"), fragment("second", t3))
+        }
+    }
+
+    func testPreviouslySyncedStoreProtectsOfflineEditsBeforeReconnect() throws {
+        syncA.stop()
+        syncB.stop()
+        let t1 = "2026-10-25T02:30:01.000Z"
+        let t2 = "2026-10-25T02:30:02.000Z"
+        func idea(_ id: String, _ text: String, _ stamp: String) -> CaptureItem {
+            CaptureItem(uid: id, text: text, source: .manual, createdAt: t1, updatedAt: stamp,
+                        isConsumed: false, isDeleted: false)
+        }
+        let source = deviceA.database
+        let ids = ["rewind", "equal"]
+        for id in ids { source.captures.create(item: idea(id, "old", t2)) }
+        let baseline = try transfer(from: source, to: deviceB.database)
+        let path = deviceB.databaseURL
+        deviceB.close()
+        let offline = MacCoreContainer(databaseURL: path, deviceId: "device-b")
+        offline.database.captures.update(item: idea(ids[0], "offline", t1))
+        offline.database.captures.update(item: idea(ids[1], "offline", t2))
+        offline.close()
+        let next = MacCoreContainer(databaseURL: path, deviceId: "device-b")
+        defer { next.close() }
+        next.prepareForSync()
+        let first = next.database.sync.mergeRemotePayload(remotePayload: baseline)
+        XCTAssertEqual(first.remoteApplied, 0)
+        _ = try transfer(from: next.database, to: source)
+        for id in ids {
+            XCTAssertEqual(source.captures.find(uid: id)?.text, "offline")
+            XCTAssertEqual(source.captures.find(uid: id), next.database.captures.find(uid: id))
+        }
+    }
+
+    func testRemoteDeletionValidatesSubsecondAndLegacyOffsetInstants() throws {
+        syncA.stop()
+        syncB.stop()
+        let db = deviceA.database
+        let examples: [(String, Bool)] = [
+            ("2026-12-19T13:14:00+0100", true), ("2026-12-19T13:14:00+01", true),
+            ("2026-12-19T13:14:00+01:00", true), ("2026-12-19T13:14:00+00:00", false),
+            ("2026-12-18T18:14:00-18", true), ("2026-12-20T06:14:00+1800", true),
+            ("2026-12-19T12:14:00Z", true), ("2026-12-19T12:14:00.012001Z", true),
+            ("2026-12-19T12:14:00.012001001Z", false), ("2026-12-19T12:14:00.0121Z", false),
+            ("2026-12-18T24:00:00.000Z", true), ("2026-12-18T24:00:00.001Z", false),
+            ("2026-12-18T23:59:60Z", false), ("2026-02-30T00:00:00Z", false),
+            ("2026-12-18T01:00:00+18:01", false), ("2026-12-18T01:00:00.1.1Z", false),
+            ("2026-12-18T01:00:00+12:60", false), ("2026-12-18T01:00:00.0000000000Z", false),
+            ("invalid", false)
+        ]
+        let t1 = "2026-02-10T09:00:00Z", t2 = "2026-12-19T12:14:00.012001Z"
+        let children = examples.enumerated().map { index, pair in
+            TaskSubtask(uid: "edge-\(index)", taskUid: "parent", content: "fixture", isCompleted: false,
+                        sortOrder: Int32(index), createdAt: t1, updatedAt: pair.0, isDeleted: false)
+        }
+        func entity(deleted: Bool) -> Task_ {
+            Task_(uid: "parent", title: "QA", note: "", startAt: nil, dueAt: nil, state: .active, completedAt: nil,
+                  categoryUid: nil, isStarred: false, calendarEventId: nil, createdAt: t1,
+                  updatedAt: deleted ? t2 : t1, isDeleted: deleted, subtasks: deleted ? [] : children)
+        }
+        db.tasks.create(task: entity(deleted: false))
+        // Apply just a parent transition, as the remote writer does. Repository.delete would
+        // also explicitly retire every child and conceal any failure in the compatibility hook.
+        _ = db.tasks.update(task: entity(deleted: true))
+        let after = try XCTUnwrap(db.tasks.find(uid: "parent"))
+        XCTAssertTrue(after.isDeleted)
+        for (index, pair) in examples.enumerated() {
+            XCTAssertEqual(!after.subtasks.contains { $0.uid == "edge-\(index)" }, pair.1, pair.0)
+        }
+    }
+
+    func testRestoringAPresetBeatsAnOlderPendingDeleteAndIsIdempotent() throws {
+        syncA.stop()
+        syncB.stop()
+        let a = deviceA.database
+        let b = deviceB.database
+        let uid = try XCTUnwrap(a.categories.list().first { $0.isPreset && !$0.isDeleted }).uid
+        a.categories.softDelete(uid: uid, updatedAt: "2001-01-01T00:00:00.000Z")
+        let first = try transfer(from: a, to: b)
+        // B has only a remote tombstone. A has a second deletion still in transit.
+        a.categories.softDelete(uid: uid, updatedAt: "2001-01-02T00:00:00.000Z")
+        let pending = a.sync.mergeRemotePayload(remotePayload: nil)
+        XCTAssertNil(pending.failureMessage)
+        let commands = CategoryCommands(database: b) {}
+        commands.restorePresets()
+        let restored = try XCTUnwrap(b.categories.find(uid: uid))
+        XCTAssertFalse(restored.isDeleted)
+        XCTAssertEqual(b.sync.mergeRemotePayload(remotePayload: pending.payload).remoteApplied, 0)
+        XCTAssertEqual(b.categories.find(uid: uid), restored)
+        _ = try transfer(from: b, to: a)
+        XCTAssertEqual(a.categories.find(uid: uid), restored)
+        commands.restorePresets()
+        for old in [first, pending.payload, b.sync.mergeRemotePayload(remotePayload: nil).payload] {
+            XCTAssertEqual(a.sync.mergeRemotePayload(remotePayload: old).remoteApplied, 0)
+            XCTAssertEqual(a.categories.find(uid: uid), restored)
+        }
+    }
+
+    func testPresetRestoredAfterClockRollbackAdvancesACounterOnlyOnce() throws {
+        syncA.stop()
+        syncB.stop()
+        let a = deviceA.database
+        let b = deviceB.database
+        let uid = try XCTUnwrap(a.categories.list().first { $0.isPreset && !$0.isDeleted }).uid
+        a.categories.softDelete(uid: uid, updatedAt: "2099-01-02T00:00:00.000Z")
+        let old = try transfer(from: a, to: b)
+        let commands = CategoryCommands(database: b) {}
+        commands.restorePresets()
+        _ = try transfer(from: b, to: a)
+        XCTAssertEqual(a.categories.find(uid: uid)?.isDeleted, false)
+        XCTAssertEqual(b.sync.mergeRemotePayload(remotePayload: old).remoteApplied, 0)
+        commands.restorePresets()
+        let replay = b.sync.mergeRemotePayload(remotePayload: nil)
+        XCTAssertNil(replay.failureMessage)
+        XCTAssertEqual(a.sync.mergeRemotePayload(remotePayload: replay.payload).remoteApplied, 0)
+        XCTAssertEqual(a.categories.find(uid: uid), b.categories.find(uid: uid))
+    }
+
+    func testMemoryReplacementAdvancesOnlyChangedFragmentsAndAllowsReplay() throws {
+        syncA.stop()
+        syncB.stop()
+        let a = deviceA.database
+        let b = deviceB.database
+        let t1 = "2026-10-25T02:30:01.000Z"
+        let t2 = "2026-10-25T02:30:02.000Z"
+        func fragment(_ id: String, _ body: String, _ time: String) -> MemoryFragment {
+            MemoryFragment(uid: id, content: body, category: "QA", createdAt: t1, importance: 1,
+                           updatedAt: time, isDeleted: false)
+        }
+        let unchanged = fragment("keep", "keep", t2)
+        for id in ["same", "rewind", "drop"] { a.memory.create(fragment: fragment(id, "old", t2)) }
+        a.memory.create(fragment: unchanged)
+        a.memory.updateUserProfile(profile: "first")
+        let initial = try transfer(from: a, to: b)
+        let updated = [fragment("same", "changed", t2), fragment("rewind", "new", t1), unchanged]
+        b.memory.replaceSnapshot(fragments: updated, userProfile: "second")
+        let result = try transfer(from: b, to: a)
+        for item in updated { XCTAssertEqual(a.memory.find(uid: item.uid), item) }
+        XCTAssertEqual(a.memory.find(uid: "drop")?.isDeleted, true)
+        XCTAssertEqual(a.memory.getUserProfile(), "second")
+        func keepVersion(_ payload: String) throws -> NSDictionary {
+            let outer = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(payload.utf8)) as? [String: Any])
+            let snapshot = try XCTUnwrap(outer["snapshot"] as? [String: Any])
+            let rows = try XCTUnwrap(snapshot["memory_fragments"] as? [[String: Any]])
+            return try XCTUnwrap(rows.first { ($0["uid"] as? String) == "keep" }?["ver"] as? NSDictionary)
+        }
+        XCTAssertEqual(try keepVersion(initial), try keepVersion(result))
+        XCTAssertEqual(a.sync.mergeRemotePayload(remotePayload: initial).remoteApplied, 0)
+        XCTAssertEqual(b.sync.mergeRemotePayload(remotePayload: result).remoteApplied, 0)
+    }
+
+    private func transfer(from source: DeadlinerDatabase, to target: DeadlinerDatabase) throws -> String {
+        let outgoing = source.sync.mergeRemotePayload(remotePayload: nil)
+        XCTAssertNil(outgoing.failureMessage)
+        let incoming = target.sync.mergeRemotePayload(remotePayload: outgoing.payload)
+        XCTAssertNil(incoming.failureMessage)
+        XCTAssertGreaterThan(incoming.remoteApplied, 0)
+        return outgoing.payload
     }
 
     func testRemoteFileUsesPhoneFormat() async throws {
@@ -155,9 +503,9 @@ final class SyncTests: XCTestCase {
 @MainActor
 final class SyncSettingsTests: XCTestCase {
     func testValidation() {
-        XCTAssertEqual(SyncSettings(serverURL: "", username: "a", enabled: true).validationError, "请填写服务器地址")
-        XCTAssertEqual(SyncSettings(serverURL: "dav.example.com", username: "a", enabled: true).validationError, "服务器地址需要以 https:// 开头")
-        XCTAssertEqual(SyncSettings(serverURL: "https://dav.example.com/dav", username: " ", enabled: true).validationError, "请填写用户名")
+        XCTAssertEqual(SyncSettings(serverURL: "", username: "a", enabled: true).validationError, localizedExpectation("请填写服务器地址", "Enter the server address"))
+        XCTAssertEqual(SyncSettings(serverURL: "dav.example.com", username: "a", enabled: true).validationError, localizedExpectation("服务器地址需要以 https:// 开头", "The server address must start with https://"))
+        XCTAssertEqual(SyncSettings(serverURL: "https://dav.example.com/dav", username: " ", enabled: true).validationError, localizedExpectation("请填写用户名", "Enter the user name"))
         XCTAssertNil(SyncSettings(serverURL: "https://dav.example.com/dav", username: "me", enabled: true).validationError)
         XCTAssertEqual(SyncSettings(serverURL: " https://dav.example.com/dav ", username: "me", enabled: true).normalizedURL, "https://dav.example.com/dav/")
     }
@@ -234,7 +582,7 @@ final class SyncSettingsTests: XCTestCase {
         XCTAssertEqual(controller.status, .awaitingConfirmation, "云端没有同步文件时不应直接开始同步")
         XCTAssertEqual(controller.remoteFileURL, "https://dav.example.test/dav/Deadliner/kmp-changelog-v1.json")
 
-        controller.cancelPendingSync()
+        XCTAssertTrue(controller.cancelPendingSync(try XCTUnwrap(controller.pendingCreation)))
         XCTAssertEqual(controller.status, .disabled)
         XCTAssertFalse(SyncSettings.load(from: defaults).enabled, "选择先检查地址后应关闭同步")
         XCTAssertFalse(MockDavServer.wroteSyncFile)
