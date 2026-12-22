@@ -26,7 +26,7 @@ struct PostponeSheet: View {
                         .lineLimit(2)
                 }
                 Section {
-                    Picker("单位", selection: Binding(get: { inHours }, set: setUnit)) {
+                    Picker("单位", selection: Binding(get: { inHours }, set: { setUnit($0) })) {
                         Text("小时").tag(true)
                         Text("天").tag(false)
                     }
