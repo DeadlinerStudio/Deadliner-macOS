@@ -109,7 +109,7 @@ struct OverviewReviewWorkspace<Controls: View>: View {
             OverviewCard(title: String(localized: "AI 月度洞察")) { MonthlyInsightContent(store: insight, review: review) }
             OverviewMetricsCard(review: review)
             OverviewRow(columns: min(columns, 2)) {
-                OverviewActivityCalendar(review: review).frame(maxWidth: .infinity)
+                OverviewActivityCalendar(review: review, focus: store.focusMonth?.secondsByDay ?? [:]).frame(maxWidth: .infinity)
                 OverviewTitlesCard(review: review).frame(maxWidth: .infinity)
             }
         } else { ProgressView("加载复盘…").frame(maxWidth: .infinity, minHeight: 200) }

@@ -100,6 +100,110 @@ final class TaskCommandsTests: XCTestCase {
         XCTAssertEqual(changes, 0)
     }
 
+    func testDeadlineBeforeStartIsRejected() throws {
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        var draft = TaskDraft(title: "排期", startAt: start, dueAt: start.addingTimeInterval(-60))
+        XCTAssertTrue(draft.hasInvalidDates)
+        XCTAssertThrowsError(try commands.save(draft)) { XCTAssertEqual($0 as? TaskCommandError, .dueBeforeStart) }
+        XCTAssertEqual(changes, 0)
+        draft.dueAt = start
+        XCTAssertFalse(draft.hasInvalidDates, "与手机相同：开始和截止可以是同一时间")
+        let uid = try commands.save(draft)
+
+        // 编辑期间另一端推迟了开始时间：只改截止时间也要按合并后的结果检查。
+        var mine = try XCTUnwrap(commands.draft(for: uid))
+        var remote = try XCTUnwrap(commands.draft(for: uid))
+        remote.startAt = start.addingTimeInterval(3600)
+        remote.dueAt = start.addingTimeInterval(7200)
+        try commands.save(remote)
+        mine.dueAt = start.addingTimeInterval(1800)
+        XCTAssertFalse(mine.hasInvalidDates)
+        XCTAssertThrowsError(try commands.save(mine), "编辑器里看到的时间没有颠倒，要说明是别处改了") {
+            XCTAssertEqual($0 as? TaskCommandError, .datesChangedElsewhere)
+        }
+        XCTAssertEqual(commands.item(uid)?.dueAt, start.addingTimeInterval(7200))
+    }
+
+    /// 其他设备同步来的任务可能本来就截止早于开始，仍然可以编辑别的内容，也可以改好时间。
+    func testExistingReversedDatesStayEditable() throws {
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        let uid = try commands.save(TaskDraft(title: "旧数据", startAt: start))
+        let stored = try XCTUnwrap(container.database.tasks.find(uid: uid))
+        let reversed = CoreClock.local(start.addingTimeInterval(-3600))
+        _ = container.database.tasks.update(task: stored.doCopy(
+            uid: uid, title: stored.title, note: stored.note, startAt: stored.startAt, dueAt: reversed, state: stored.state,
+            completedAt: nil, categoryUid: nil, isStarred: false, calendarEventId: nil, createdAt: stored.createdAt,
+            updatedAt: CoreClock.now(), isDeleted: false, subtasks: stored.subtasks))
+
+        var draft = try XCTUnwrap(commands.draft(for: uid))
+        XCTAssertFalse(draft.hasInvalidDates)
+        draft.title = "改标题"
+        try commands.save(draft)
+        try commands.setStarred(uid, true)
+        XCTAssertEqual(container.database.tasks.find(uid: uid)?.title, "改标题")
+        XCTAssertEqual(container.database.tasks.find(uid: uid)?.dueAt, reversed)
+
+        // 打开日期面板又原样确认会去掉秒，看到的时间没有变，不算改了时间。
+        let withSeconds = try XCTUnwrap(container.database.tasks.find(uid: uid))
+        _ = container.database.tasks.update(task: withSeconds.doCopy(
+            uid: uid, title: withSeconds.title, note: withSeconds.note, startAt: CoreClock.local(start.addingTimeInterval(25)), dueAt: reversed,
+            state: withSeconds.state, completedAt: nil, categoryUid: nil, isStarred: true, calendarEventId: nil, createdAt: withSeconds.createdAt,
+            updatedAt: CoreClock.now(), isDeleted: false, subtasks: withSeconds.subtasks))
+        draft = try XCTUnwrap(commands.draft(for: uid))
+        draft.startAt = start
+        XCTAssertFalse(draft.hasInvalidDates)
+        draft.title = "再改标题"
+        try commands.save(draft)
+        XCTAssertEqual(commands.item(uid)?.title, "再改标题")
+
+        draft = try XCTUnwrap(commands.draft(for: uid))
+        draft.dueAt = start.addingTimeInterval(-1800)
+        XCTAssertThrowsError(try commands.save(draft)) { XCTAssertEqual($0 as? TaskCommandError, .dueBeforeStart) }
+        draft.dueAt = start.addingTimeInterval(1800)
+        try commands.save(draft)
+        XCTAssertEqual(commands.item(uid)?.dueAt, start.addingTimeInterval(1800))
+    }
+
+    /// iPhone 写的创建、更新、完成时间是不带时区的本地时间，其他端写 UTC。
+    func testTimestampsWrittenByIPhoneAreRead() throws {
+        let done = Date(timeIntervalSince1970: 1_800_000_000)
+        let local = try XCTUnwrap(CoreClock.local(done))
+        XCTAssertEqual(local.count, 19)
+        for (uid, stamp) in [("iphone", local), ("android", CoreClock.instant(done))] {
+            container.database.tasks.create(task: Task_(
+                uid: uid, title: uid, note: "", startAt: nil, dueAt: nil, state: TaskState.completed, completedAt: stamp,
+                categoryUid: nil, isStarred: false, calendarEventId: nil, createdAt: stamp, updatedAt: stamp, isDeleted: false, subtasks: []))
+            container.database.captures.create(item: CaptureItem(uid: uid, text: uid, source: .manual, createdAt: stamp, updatedAt: stamp,
+                                                                 isConsumed: uid == "iphone", isDeleted: false))
+            let item = try XCTUnwrap(commands.item(uid))
+            XCTAssertEqual(item.createdAt, done, uid)
+            XCTAssertEqual(item.updatedAt, done, uid)
+            XCTAssertEqual(item.completedAt, done, uid)
+        }
+        // 没有完成时间的任务不会自动归档；读得出来才会到期。
+        let tasks = ["iphone", "android"].compactMap(commands.item)
+        XCTAssertEqual(Set(AutoArchive.due(tasks, days: 7, now: done.addingTimeInterval(8 * 86400))), ["iphone", "android"])
+
+        let ideas = CaptureStore(database: container.database) {}
+        ideas.refresh()
+        XCTAssertEqual(ideas.items.map(\.createdAt), [done])
+        let organized = try XCTUnwrap(ideas.organizedIdeas().first)
+        XCTAssertEqual(organized.updatedAt, done)
+        XCTAssertTrue(ideas.restore(organized))
+        XCTAssertEqual(ideas.items.map(\.createdAt), [done, done])
+    }
+
+    /// 分享没有开始时间的任务时，链接里填的是分享的时刻；已逾期的任务导入后不能因此无法保存。
+    func testSharedOverdueTaskWithoutStartCanBeImported() throws {
+        let due = Date(timeIntervalSince1970: 1_800_000_000)
+        let imported = try TaskShareLink.decode(TaskShareLink.encode(TaskDraft(title: "已逾期", dueAt: due), now: due.addingTimeInterval(86400)))
+        XCTAssertNil(imported.startAt)
+        XCTAssertFalse(imported.hasInvalidDates)
+        XCTAssertEqual(commands.item(try commands.save(imported))?.dueAt, due)
+        let upcoming = try TaskShareLink.decode(TaskShareLink.encode(TaskDraft(title: "未到期", dueAt: due), now: due.addingTimeInterval(-86400)))
+        XCTAssertEqual(upcoming.startAt, due.addingTimeInterval(-86400))
+    }
+
     func testCategoryLifecycle() throws {
         let before = categories.list()
         let uid = try categories.create(name: " 健身 ", iconKey: "fitness", colorHex: "#10B981")

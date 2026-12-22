@@ -46,9 +46,10 @@ extension TaskItem {
             categoryId: task.categoryUid,
             subtaskDone: subtasks.filter(\.isCompleted).count,
             subtaskTotal: subtasks.count,
-            createdAt: CoreDates.parseInstant(task.createdAt),
-            updatedAt: CoreDates.parseInstant(task.updatedAt),
-            completedAt: CoreDates.parseInstant(task.completedAt)
+            // iPhone 写不带时区的本地时间，其他端写 UTC；parseLocal 两种都认。
+            createdAt: CoreDates.parseLocal(task.createdAt),
+            updatedAt: CoreDates.parseLocal(task.updatedAt),
+            completedAt: CoreDates.parseLocal(task.completedAt)
         )
     }
 }

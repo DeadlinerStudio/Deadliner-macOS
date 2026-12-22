@@ -48,6 +48,12 @@ final class TaskStatusTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(CoreDates.parseInstant("2026-12-15T24:00:00Z")),
                        try XCTUnwrap(CoreDates.parseInstant("2026-12-16T00:00:00.000Z")))
         XCTAssertNil(CoreDates.parseLocal("2026-12-15T24:00:00"))
+        // 安卓快速添加的默认开始时间：本地时间，带小数秒，不带时区。
+        for fraction in [".3", ".345", ".345678", ".345678901"] {
+            XCTAssertEqual(try XCTUnwrap(CoreDates.parseLocal("2026-12-22T10:11:12" + fraction, timeZone: berlin)),
+                           try XCTUnwrap(CoreDates.parseInstant("2026-12-22T09:11:12Z")), fraction)
+        }
+        for bad in [".", ".1234567890", ".12a"] { XCTAssertNil(CoreDates.parseLocal("2026-12-22T10:11:12" + bad), bad) }
         XCTAssertNil(CoreDates.parseInstant("2026-02-30T12:05:42+02:00"))
         XCTAssertNil(CoreDates.parseInstant("2026-12-15T24:01:00Z"))
     }

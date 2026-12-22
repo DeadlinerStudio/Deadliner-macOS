@@ -255,7 +255,8 @@ final class FocusTimerStore {
             title: session.targetTitleSnapshot,
             seconds: Int(session.durationSeconds),
             isHabit: session.boundTarget.kind.name == "HABIT",
-            recordedHabit: session.habitRecordedAmount != nil || session.habitOccurredOn != nil,
+            // habitOccurredOn 是这次专注归属的日期，每个习惯专注都有；只有打过卡才有数量。
+            recordedHabit: session.habitRecordedAmount != nil,
             canCompleteTask: state.canCompleteLastTask,
             taskCompleted: taskState == "COMPLETED"
         )

@@ -187,6 +187,32 @@ final class FocusTimerTests: XCTestCase {
         XCTAssertEqual(container.database.focusSessions.list().filter { !$0.isDeleted }.count, 0)
     }
 
+    /// 每个习惯专注都有归属日期，只有真的打过卡才显示「已打卡」。
+    func testHabitResultShowsCheckInOnlyWhenRecorded() async throws {
+        let id = try HabitCommands(database: container.database) {}.save(HabitDraft(name: "示例专注习惯"))
+        for records in [false, true] {
+            timer.startHabit(id, minutes: nil)
+            try await waitUntil { self.timer.running != nil && !self.timer.isBusy }
+            try await _Concurrency.Task.sleep(nanoseconds: 1_200_000_000)
+            if records { timer.finishAndRecordHabit(amount: nil) } else { timer.finish() }
+            try await waitUntil { self.timer.running == nil && self.timer.result != nil && !self.timer.isBusy }
+            let result = try XCTUnwrap(timer.result)
+            XCTAssertTrue(result.isHabit)
+            XCTAssertEqual(result.recordedHabit, records)
+            XCTAssertEqual(container.database.habits.records(habitUid: id).filter { !$0.isDeleted }.count, records ? 1 : 0)
+            timer.dismissResult()
+        }
+
+        // 概览的「今日专注」和月度活动日历用的是同一批记录，不能显示 0。
+        let overview = OverviewStore(database: container.database)
+        defer { overview.stop() }
+        overview.refresh()
+        overview.loadMonth(OverviewPeriod.key(OverviewPeriod.month()))
+        try await waitUntil { !overview.isLoading && !overview.monthLoading }
+        XCTAssertGreaterThanOrEqual(overview.focus.todaySeconds, 2)
+        XCTAssertEqual(overview.focusMonth?.secondsByDay[OverviewPeriod.key(Date())], overview.focus.todaySeconds)
+    }
+
     /// 计时中、结果和菜单栏面板计时行的截图（编辑器是系统表单，ImageRenderer 画不出来），浅色 / 深色，供人工检查。
     func testRenderTimerSnapshots() async throws {
         let taskId = try makeTask("示例：写周报")

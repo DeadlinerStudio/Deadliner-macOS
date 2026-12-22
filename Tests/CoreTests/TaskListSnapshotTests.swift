@@ -590,17 +590,49 @@ final class TaskListSnapshotTests: XCTestCase {
                                      openTaskEditor: { _ in }, openHabitEditor: { _ in }, onAdded: { _ in }, onClose: {}, entry: entry)
             try capture(view.deadlinerTheme().environment(\.colorScheme, scheme), size: NSSize(width: 460, height: 380),
                         scheme: scheme, name: name)
-            let url = FileManager.default.temporaryDirectory.appendingPathComponent("deadliner-snapshots/\(name).png")
-            let rep = try XCTUnwrap(NSBitmapImageRep(data: Data(contentsOf: url)))
-            // 读下面的正文区域，跳过标题栏、焦点和按钮。警告图标在浅色和深色底上都要可辨认。
-            var accent = 0
-            for y in stride(from: rep.pixelsHigh / 3, to: rep.pixelsHigh, by: 2) {
-                for x in stride(from: 16, to: rep.pixelsWide - 16, by: 2) {
-                    if let c = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB),
-                       c.redComponent - max(c.greenComponent, c.blueComponent) > 0.30 { accent += 1 }
-                }
+            XCTAssertGreaterThan(try redPixels(name), 25, name)
+        }
+    }
+
+    /// 读下面的正文区域，跳过标题栏、焦点和按钮。警告在浅色和深色底上都要可辨认。
+    private func redPixels(_ name: String, rows: ClosedRange<Double> = 0.33...1) throws -> Int {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("deadliner-snapshots/\(name).png")
+        let rep = try XCTUnwrap(NSBitmapImageRep(data: Data(contentsOf: url)))
+        var count = 0
+        for y in stride(from: Int(Double(rep.pixelsHigh) * rows.lowerBound), to: Int(Double(rep.pixelsHigh) * rows.upperBound), by: 2) {
+            for x in stride(from: 16, to: rep.pixelsWide - 16, by: 2) {
+                if let c = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB),
+                   c.redComponent - max(c.greenComponent, c.blueComponent) > 0.30 { count += 1 }
             }
-            XCTAssertGreaterThan(accent, 25, name)
+        }
+        return count
+    }
+
+    /// 没有把握的句子说明原因，截止早于开始时编辑器里直接说明。主按钮的切换由 `needsReview` 决定，不在图里。
+    func testReviewStatesAreVisible() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("qa-review-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let container = MacCoreContainer(databaseURL: directory.appendingPathComponent("db.sqlite"), deviceId: "qa")
+        defer { container.close(); try? FileManager.default.removeItem(at: directory) }
+        let model = AppModel(container: container)
+        let entry = QuickAddState()
+        entry.text = localizedExpectation("明晚8点吃饭", "Dinner tonight at 8")
+        XCTAssertTrue(entry.needsReview)
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        for scheme in [ColorScheme.light, .dark] {
+            let suffix = scheme == .dark ? "dark" : "light"
+            try capture(QuickAddSheet(lifi: model.lifi, taskCommands: model.taskCommands, habitCommands: model.habitCommands,
+                                      openTaskEditor: { _ in }, openHabitEditor: { _ in }, onAdded: { _ in }, onClose: {}, entry: entry)
+                            .deadlinerTheme().environment(\.colorScheme, scheme),
+                        size: NSSize(width: 460, height: 380), scheme: scheme, name: "quick-add-review-\(suffix)")
+            try capture(TaskEditorSheet(commands: model.taskCommands, categoryCommands: model.categoryCommands,
+                                        draft: TaskDraft(title: localizedExpectation("示例任务", "Example task"), startAt: start,
+                                                         dueAt: start.addingTimeInterval(-3600))) {}
+                            .deadlinerTheme().environment(\.colorScheme, scheme),
+                        size: NSSize(width: 520, height: 660), scheme: scheme, name: "editor-invalid-dates-\(suffix)")
+            XCTAssertGreaterThan(try redPixels("quick-add-review-\(suffix)"), 25, suffix)
+            // 只看「时间」分组，下面的分类胶囊里也有红色。
+            XCTAssertGreaterThan(try redPixels("editor-invalid-dates-\(suffix)", rows: 0.35...0.55), 25, suffix)
         }
     }
 

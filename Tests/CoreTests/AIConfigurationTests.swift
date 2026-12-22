@@ -1,4 +1,6 @@
 import XCTest
+import class Shared.AiTaskProposal
+import class Shared.QuickAddAiResult
 @testable import DeadlinerTestHost
 
 private final class FakeAIProbe: URLProtocol, @unchecked Sendable {
@@ -159,6 +161,85 @@ final class AIConfigurationTests: XCTestCase {
             XCTAssertEqual(state.proposal, expected)
             XCTAssertFalse(state.recognizing)
         }
+    }
+
+    /// 规则会把「明晚8点」当成今天 8:00。没有把握的句子保留原文、不带猜出来的时间，也不能直接添加。
+    func testQuickAddDoesNotSaveGuessesDirectly() {
+        for text in ["明晚8点吃饭", "今晚8点开会", "取消明天下午3点的会", "月底交房租", "每隔两天跑步",
+                     // 规则没有取走的时段会留在标题里
+                     "明天晚8点吃饭", "周五晚8点聚餐", "后晚8点看电影", "明天夜里11点打电话", "明天晚上12点交报告", "每天晚10点睡觉", "每周五晚8点练琴",
+                     // 不是时间的「点」、修饰名词的日期、规则不认识的说法
+                     "整理一点东西", "早一点睡", "买一点水果", "明天3点开会", "昨天下午3点的会议纪要", "上周五的报告", "一周三次跑步",
+                     "不用明天交报告", "礼拜五开会", "天天背单词", "明天之后交", "今天0点0分交报告",
+                     "Submit report tomorrow at 3pm", "Submit report 3pm tomorrow", "Dinner tonight at 8", "Dinner tomorrow at 8",
+                     "Dinner tomorrow night 8:30", "Meeting 3:30 p.m. tomorrow", "Pay rent by Friday", "Submit report by tomorrow"] {
+            let state = QuickAddState()
+            state.text = text
+            XCTAssertTrue(state.needsReview, text)
+            XCTAssertFalse(state.canAdd, text)
+            XCTAssertNotNil(state.message, text)
+            XCTAssertEqual(state.proposal?.title, text)
+            XCTAssertNil(state.proposal?.dueAt, text)
+            XCTAssertNil(state.proposal?.taskDraft.dueAt, text)
+        }
+        for text in ["买牛奶", "明天下午3点交报告", "明天晚上8点吃饭", "明天下午两点半开会", "明天8点开会", "明天凌晨2点看球", "周五交作业",
+                     "每天读书", "每周三次跑步", "每周一三五跑步 7:30", "每周一三五晚上8点不喝酒", "每天不熬夜",
+                     // 普通词语里的「晚」「别」「不」「前」、书名和数字都不影响
+                     "明天准备晚饭", "明天早上8点整理晚会节目", "明天下午3点和朋友告别", "明天买不锈钢锅", "明天前往机场", "取消订阅",
+                     "明天下午3点复习《三体》", "明天复习 Chapter 3", "昨天的会议纪要",
+                     "Buy milk", "Submit report tomorrow", "Read daily", "Buy 2 eggs today", "Submit report v2 tomorrow", "Run 5km daily",
+                     "Work on essay", "Buy bread or rolls", "Hand in the report tomorrow 15:00", "Read every day"] {
+            let state = QuickAddState()
+            state.text = text
+            XCTAssertFalse(state.needsReview, text)
+            XCTAssertTrue(state.canAdd, text)
+            XCTAssertNil(state.message, text)
+        }
+        let state = QuickAddState()
+        state.text = "Submit report tomorrow"
+        let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: Date())!
+        XCTAssertEqual(state.proposal?.title, "Submit report")
+        XCTAssertEqual(state.proposal?.taskDraft.dueAt.map { Calendar.current.isDate($0, inSameDayAs: tomorrow) }, true)
+    }
+
+    func testQuickAddExplainsWhyAIResultCannotBeAdded() async throws {
+        func recognized(_ text: String, _ json: String) async -> QuickAddState {
+            let state = QuickAddState()
+            state.text = text
+            XCTAssertTrue(state.canAdd)
+            state.recognize { _, _ in json }
+            for _ in 0..<30 where state.recognizing { await Task.yield() }
+            XCTAssertFalse(state.recognizing)
+            return state
+        }
+        // 一句话里有好几件事：说明要拆开，而且不能把整句话当成一件事直接添加。
+        let several = await recognized("明天下午3点开会和交报告",
+                                       QuickAddAiResult.shared.tasks(proposals: [
+                                           AiTaskProposal(title: "开会", dueAt: nil, note: nil), AiTaskProposal(title: "交报告", dueAt: nil, note: nil)
+                                       ]).toJson())
+        XCTAssertEqual(several.message, localizedExpectation("识别到多个任务，请展开后拆分添加", "Found several tasks. Expand to the full form and add them one at a time"))
+        XCTAssertTrue(several.needsReview)
+        XCTAssertFalse(several.canAdd)
+        XCTAssertNil(several.proposal?.dueAt)
+
+        // AI 什么都没找到时只说明原因，本机识别好的结果仍可直接添加。
+        let none = await recognized("明天下午3点交报告", QuickAddAiResult.shared.tasks(proposals: []).toJson())
+        XCTAssertEqual(none.message, localizedExpectation("未识别出任务，请展开补充", "No task found. Expand to the full form to fill it in"))
+        XCTAssertTrue(none.canAdd)
+        XCTAssertNotNil(none.proposal?.taskDraft.dueAt)
+
+        // 快速添加放不下单位和一次性日程，先核对再保存。
+        let habit = await recognized("阅读", #"{"kind":"HABIT","title":"阅读","targetCount":20,"source":"AI","ready":false,"message":"提案包含高级日程或计量单位，请展开确认"}"#)
+        XCTAssertTrue(habit.needsReview)
+        XCTAssertEqual(habit.message, localizedExpectation("提案包含高级日程或计量单位，请展开确认", "This suggestion has an advanced schedule or a unit. Expand to the full form to check it"))
+
+        // Core 只认带时间的格式；只有日期时 Mac 按当天 23:59 读取，可以直接添加。
+        let dateOnly = await recognized("交作业", #"{"title":"交作业","dueAt":"2027-01-08","source":"AI","ready":false,"message":"截止时间无效，请展开修正"}"#)
+        XCTAssertTrue(dateOnly.canAdd)
+        XCTAssertNil(dateOnly.message)
+
+        let empty = await recognized("QA", "{}")
+        XCTAssertEqual(empty.message, localizedExpectation("AI 没有识别出内容，请修改后重试或展开补充", "AI didn't recognize anything. Edit and try again, or expand to fill in the details"))
     }
 
     func testUnparseableQuickAddDateRequiresVisibleWarning() async throws {

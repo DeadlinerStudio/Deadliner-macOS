@@ -452,6 +452,69 @@ final class LifiConversationTests: XCTestCase {
         XCTAssertEqual((try result(days: 0, status: "DONE", limit: 1)["tasks"] as? [[String: Any]])?.first?["id"] as? String, done)
     }
 
+    /// 天数只限制将来：逾期很久和没有截止时间的也要读到，否则 Lifi 会说没有逾期任务。
+    func testReadIncludesOldOverdueAndUndatedTasks() throws {
+        let now = Date()
+        _ = try tasks.save(TaskDraft(title: "undated"))
+        _ = try tasks.save(TaskDraft(title: "tomorrow", dueAt: now.addingTimeInterval(86400)))
+        _ = try tasks.save(TaskDraft(title: "overdue", dueAt: now.addingTimeInterval(-60 * 86400)))
+        _ = try tasks.save(TaskDraft(title: "later", dueAt: now.addingTimeInterval(20 * 86400)))
+        let finished = try tasks.save(TaskDraft(title: "finished", dueAt: now.addingTimeInterval(-60 * 86400)))
+        try tasks.toggleComplete(finished)
+        func names(_ days: Int32?, _ status: String?, limit: Int32 = 20) throws -> [String] {
+            let request = ToolCall.ReadTasks(timeRangeDays: days.map { KotlinInt(int: $0) }, status: status, keywords: [], limit: limit,
+                                             sort: nil, agent: nil, reason: nil, executionMode: nil)
+            let json = LifiToolExecutor(database: db) {}.execute(request, now: now).json
+            let object = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
+            return try XCTUnwrap(object["tasks"] as? [[String: Any]]).compactMap { $0["name"] as? String }
+        }
+        XCTAssertEqual(try names(nil, nil), ["overdue", "tomorrow", "undated"])
+        XCTAssertEqual(try names(3, "OPEN"), ["overdue", "tomorrow", "undated"])
+        XCTAssertEqual(try names(nil, nil, limit: 2), ["overdue", "tomorrow"], "没有截止时间的不能挤掉快到期的")
+        XCTAssertEqual(try names(3, "DONE"), [], "已完成的仍只看前后几天")
+        XCTAssertEqual(try names(3, "ALL"), ["overdue", "tomorrow", "undated"])
+        XCTAssertEqual(try names(0, "DONE"), ["finished"])
+    }
+
+    /// 逾期很久的任务再多，也不能挤掉快到期的；已完成的不算逾期。
+    func testReadKeepsUpcomingTasksWhenManyAreOverdue() throws {
+        let now = Date()
+        for day in 31...55 { _ = try tasks.save(TaskDraft(title: "old\(day)", dueAt: now.addingTimeInterval(Double(-day) * 86400))) }
+        _ = try tasks.save(TaskDraft(title: "undated"))
+        _ = try tasks.save(TaskDraft(title: "soon", dueAt: now.addingTimeInterval(3600)))
+        let finished = try tasks.save(TaskDraft(title: "finished", dueAt: now.addingTimeInterval(-3600)))
+        try tasks.toggleComplete(finished)
+        func read(_ days: Int32?, _ status: String?) throws -> (names: [String], summary: [String: Int]) {
+            let request = ToolCall.ReadTasks(timeRangeDays: days.map { KotlinInt(int: $0) }, status: status, keywords: [], limit: 20,
+                                             sort: nil, agent: nil, reason: nil, executionMode: nil)
+            let json = LifiToolExecutor(database: db) {}.execute(request, now: now).json
+            let object = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
+            return (try XCTUnwrap(object["tasks"] as? [[String: Any]]).compactMap { $0["name"] as? String },
+                    try XCTUnwrap(object["summary"] as? [String: Int]))
+        }
+        let open = try read(nil, nil)
+        XCTAssertEqual(open.names, (31...49).reversed().map { "old\($0)" } + ["soon"])
+        XCTAssertEqual(open.summary, ["count": 20, "overdue": 19, "dueSoon24h": 1])
+        let done = try read(3, "DONE")
+        XCTAssertEqual(done.names, ["finished"])
+        XCTAssertEqual(done.summary, ["count": 1, "overdue": 0, "dueSoon24h": 0])
+    }
+
+    /// 用户看到的读取范围必须与实际读取的一致。
+    func testReadApprovalDescribesActualRange() {
+        func detail(_ days: Int32, _ status: String?) -> String {
+            LifiAssistantStore.approvalDetail(ToolCall.ReadTasks(timeRangeDays: KotlinInt(int: days), status: status, keywords: [], limit: 20,
+                                                                 sort: nil, agent: nil, reason: nil, executionMode: nil), canRememberRead: false)
+        }
+        XCTAssertTrue(detail(3, nil).hasPrefix(localizedExpectation("包括今后 3 天内到期、已逾期和没有截止时间的任务。",
+                                                                    "Includes overdue tasks, tasks without a deadline, and tasks due in the next 3 days.")))
+        XCTAssertTrue(detail(3, "DONE").hasPrefix(localizedExpectation("时间范围为当前时间前后各 3 天。",
+                                                                       "The time window extends 3 days before and after the current time.")))
+        XCTAssertTrue(detail(3, "ALL").hasPrefix(localizedExpectation("进行中的任务包括今后 3 天内到期、已逾期和没有截止时间的；其他任务只包括前后各 3 天。",
+                                                                      "Active tasks: overdue, without a deadline, or due in the next 3 days. Other tasks: only 3 days before and after now.")))
+        XCTAssertTrue(detail(0, nil).hasPrefix(localizedExpectation("可能包含任意日期的任务。", "Tasks from any date may be included.")))
+    }
+
     func testSwitchResetsChatOnlyOnceWhileKeepingHistoryAndProfile() async throws {
         let suite = "qa-switch-\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

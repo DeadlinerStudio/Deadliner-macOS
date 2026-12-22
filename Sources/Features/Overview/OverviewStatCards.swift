@@ -5,7 +5,7 @@ import SwiftUI
 
 struct OverviewTodayCard: View {
     let today: OverviewStore.Today
-    var focusSeconds = 0
+    let focusSeconds: Int
     @Environment(\.palette) private var t
 
     var body: some View {

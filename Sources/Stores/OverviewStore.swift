@@ -109,6 +109,9 @@ final class OverviewStore {
 
         func seconds(on date: String) -> Int { daily.first { $0.start == date }?.seconds ?? 0 }
 
+        /// 每天的专注秒数（键为 `yyyy-MM-dd`），供月度活动日历的悬停提示使用。
+        var secondsByDay: [String: Int] { Dictionary(daily.map { ($0.start, $0.seconds) }, uniquingKeysWith: +) }
+
         /// 最多显示几类（一学期的课程也放得下）。
         static let categoryLimit = 12
 

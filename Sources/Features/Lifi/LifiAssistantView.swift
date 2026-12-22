@@ -180,6 +180,7 @@ struct LifiAssistantView: View {
         }
     }
 
+    /// 确认添加前的摘要：目标、单位、哪几天、起止日期和提醒都要写出来，与将要保存的内容一致。
     static func habitSummary(_ draft: HabitDraft) -> String {
         let window = switch draft.goalWindow {
         case .scheduledDay: String(localized: "每个执行日")
@@ -187,7 +188,18 @@ struct LifiAssistantView: View {
         case .month: String(localized: "每月")
         case .lifetime: String(localized: "累计")
         }
-        var text = String(localized: "\(window) \(draft.targetCount) 次")
+        let unit = draft.trackingMode == .quantity ? draft.unit.trimmingCharacters(in: .whitespaces) : ""
+        var text = unit.isEmpty ? String(localized: "\(window) \(draft.targetCount) 次") : "\(window) \(draft.targetCount) \(unit)"
+        func day(_ date: Date) -> String { date.formatted(.dateTime.year().month().day()) }
+        switch draft.scheduleKind {
+        case .weeklyDays: if draft.weekdaysMask != 0b111_1111 { text += " · " + HabitTexts.schedule(.weeklyDays, mask: draft.weekdaysMask) }
+        case .once: text += " · " + HabitTexts.schedule(.once, mask: nil) + " " + day(draft.startOn)
+        case .algorithm: text += " · " + HabitTexts.schedule(.algorithm, mask: nil)
+        }
+        if draft.scheduleKind != .once {
+            if !Calendar.current.isDateInToday(draft.startOn) { text += String(localized: " · \(day(draft.startOn))开始") }
+            if let end = draft.endOn { text += String(localized: " · \(day(end))结束") }
+        }
         if draft.reminderEnabled { text += String(localized: " · 提醒 ") + draft.reminderTime.formatted(.dateTime.hour().minute()) }
         return text
     }

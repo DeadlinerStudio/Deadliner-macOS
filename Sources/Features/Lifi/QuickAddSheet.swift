@@ -14,8 +14,15 @@ final class QuickAddState {
     @ObservationIgnored private var work: _Concurrency.Task<Void, Never>?
 
     var canAdd: Bool {
-        guard !recognizing, let proposal, !proposal.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+        guard !recognizing, !needsReview, let proposal, !proposal.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
         return proposal.isHabit ? proposal.habitDraft.validationError == nil : true
+    }
+
+    /// 识别结果没有把握，不能直接保存：先在完整表单里核对（手机上也不能直接添加）。
+    /// AI 给出的截止时间无法解析时另有提示，仍可明确选择不设截止时间。
+    var needsReview: Bool {
+        guard !recognizing, let proposal, !proposal.title.isEmpty else { return false }
+        return (proposal.needsAI || !proposal.ready) && !invalidDeadline
     }
 
     var invalidDeadline: Bool {
@@ -35,8 +42,44 @@ final class QuickAddState {
         let input = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !input.isEmpty else { proposal = nil; message = nil; return }
         let json = QuickAddParser().parseJson(text: input, preferredKind: kind, timezone: TimeZone.current.identifier)
-        proposal = LifiDrafts.QuickProposal.decode(json)
-        message = proposal.flatMap { $0.message.isEmpty ? ($0.needsAI ? String(localized: "这句话比较复杂，可以用 AI 识别或展开补充") : nil) : $0.message }
+        let rules = LifiDrafts.QuickProposal.decode(json)
+        if let rules, Self.isReliable(rules, input: input) {
+            proposal = rules
+            message = nil
+        } else {
+            proposal = rules?.unconfirmed(input)
+            message = String(localized: "不能确定这句话的时间或含义，请核对后再添加")
+        }
+    }
+
+    /// 规则从句子里取走认识的时间，剩下的作标题。不认识的说法会留在标题里，时间却已经填好：
+    /// 「明晚8点吃饭」得到今天 8:00 和标题「明晚 吃饭」。标题里还有时间词，或时间本身不合理，就要用户核对。
+    private static func isReliable(_ rules: LifiDrafts.QuickProposal, input: String) -> Bool {
+        guard rules.ready, !rules.needsAI, !matches(rules.title, leftoverTime) else { return false }
+        guard let clock = rules.isHabit ? rules.reminderTime : rules.dueAt.map({ String($0.dropFirst(11)) }) else {
+            // 句子里有星期几，却没有得到截止时间。
+            return rules.isHabit || !matches(rules.title, #"\b(?:mon|tues|wednes|thurs|fri|satur|sun)day\b"#)
+        }
+        // 只有日期时规则填 23:59，不用再看几点。
+        if !clock.hasPrefix("23:59"), let hour = Int(clock.prefix(2)) {
+            if hour <= 12, matches(input, #"晚上|傍晚|\b(?:night|evening|afternoon)\b"#) { return false }
+            // 「3点开会」不会是凌晨，「整理一点东西」也不是 1:00。写明凌晨、早上或 03:00 的除外。
+            if (1...5).contains(hour), !matches(input, #"凌晨|早|夜|\bmorning\b|0\d\s*[:：点时]"#) { return false }
+        }
+        return rules.taskDraft.dueAt.map { $0 >= Date() } ?? true
+    }
+
+    /// 规则取走时间后会留下空格，所以单独的「晚」「昨天」「的」等只在空格旁边才算，「晚饭」「告别」不算。
+    private static let leftoverTime = [
+        "今晚|明早|明晚|后晚|明儿|明兒|今儿|今兒|后儿|礼拜|禮拜|天天|转钟|轉鐘|晌午|下晌|擦黑|天亮|下班|睡前|假如",
+        #"(?:^|\s)[早晚夜](?:\s|$)|(?:昨天|昨日|昨晚|前天|前晚|夜里|夜间|晚间|半夜|深夜|午夜|清晨|清早|大早|一早)(?:\s|$)"#,
+        #"(?:^|\s)(?:的|次|之前|以前|之后|以后)|(?:不|别|不用|不要|不是|无需)\s"#,
+        #"\b(?:tonight|noon|midday|midnight|eod|cob)\b|\d\s*[ap]\.?m\b|\b[ap]\.m\b|o['’]clock"#,
+        #"\b(?:at|by|before|after|until|from)\s+\d|\b(?:not|at|by|on|before|after|until|from|since)$"#
+    ].joined(separator: "|")
+
+    private static func matches(_ text: String, _ pattern: String) -> Bool {
+        text.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil
     }
 
     func recognize(using extract: @escaping @MainActor (String, String) async throws -> String) {
@@ -50,9 +93,20 @@ final class QuickAddState {
             do {
                 let json = try await extract(input, type)
                 guard let self, self.current == request, !_Concurrency.Task.isCancelled else { return }
-                if let result = LifiDrafts.QuickProposal.decode(json), !result.title.isEmpty {
+                if var result = LifiDrafts.QuickProposal.decode(json), !result.title.isEmpty {
+                    // Core 只认本地时间；只有日期或带时区的截止时间 Mac 也能正确读取，不必让用户修正。
+                    if !result.isHabit, LifiDrafts.isValidDue(result.dueAt) {
+                        result.ready = true
+                        result.message = ""
+                    }
                     self.proposal = result
-                    self.message = result.message.isEmpty ? nil : result.message
+                    self.message = result.message.isEmpty ? nil : Self.localized(result.message)
+                } else if let reason = LifiDrafts.QuickProposal.decode(json)?.message, !reason.isEmpty {
+                    // Core 不返回提案时会说明原因。一句话里有好几件事时，原来的预览也不能当成一件事直接添加。
+                    self.message = Self.localized(reason)
+                    if reason.hasPrefix("识别到多个") {
+                        self.proposal = self.proposal?.unconfirmed(input.trimmingCharacters(in: .whitespacesAndNewlines))
+                    }
                 } else {
                     self.message = String(localized: "AI 没有识别出内容，请修改后重试或展开补充")
                 }
@@ -63,6 +117,13 @@ final class QuickAddState {
             self?.recognizing = false
             self?.work = nil
         }
+    }
+}
+
+private extension QuickAddState {
+    /// Core 的说明只有中文，英文界面在文案表里查译文；没有收录的原样显示。
+    static func localized(_ message: String) -> String {
+        Bundle.main.localizedString(forKey: message, value: message, table: nil)
     }
 }
 
@@ -80,6 +141,7 @@ struct QuickAddSheet: View {
 
     @State var entry = QuickAddState()
     @FocusState private var focused: Bool
+    @State private var expanding = false
     @Environment(\.palette) private var t
 
     var body: some View {
@@ -89,7 +151,7 @@ struct QuickAddSheet: View {
                     TextField("一句话，安排得明明白白", text: $entry.text, prompt: Text("例如：明天下午3点交报告 / 每天读书"))
                         .labelsHidden()
                         .focused($focused)
-                        .onSubmit(add)
+                        .onSubmit(submit)
                     Picker("类型", selection: $entry.kind) {
                         Text("任务").tag("TASK")
                         Text("习惯").tag("HABIT")
@@ -102,7 +164,16 @@ struct QuickAddSheet: View {
                     } else {
                         Text("输入后在这里实时预览").foregroundStyle(.secondary)
                     }
-                    if let message = entry.message { Text(message).font(.caption).foregroundStyle(.secondary) }
+                    if let message = entry.message {
+                        if entry.needsReview {
+                            Label { Text(message).foregroundStyle(.secondary) } icon: {
+                                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(t.error)
+                            }
+                            .font(.callout)
+                        } else {
+                            Text(message).font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
                 } header: {
                     Text(entry.proposal?.source == "AI" ? "AI 识别结果" : "规则识别")
                 } footer: {
@@ -143,7 +214,7 @@ struct QuickAddSheet: View {
                     }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("添加", action: add).disabled(!entry.canAdd)
+                    Button(entry.needsReview ? "核对后添加…" : "添加", action: submit).disabled(!entry.canAdd && !entry.needsReview)
                         .accessibilityHint(entry.invalidDeadline ? Text("无法解析截止时间。直接添加将不设截止时间。") : Text(""))
                 }
             }
@@ -165,6 +236,9 @@ struct QuickAddSheet: View {
     }
 
     private func expand() {
+        // 输入框的回车和默认按钮可能先后触发，完整表单只打开一次。
+        guard !expanding else { return }
+        expanding = true
         entry.cancel()
         let text = entry.text, kind = entry.kind
         let current = entry.proposal ?? LifiDrafts.QuickProposal.decode(#"{"kind":"\#(kind)","title":""}"#)
@@ -178,6 +252,8 @@ struct QuickAddSheet: View {
             openTaskEditor(draft)
         }
     }
+
+    private func submit() { entry.needsReview ? expand() : add() }
 
     private func add() {
         guard entry.canAdd, let proposal = entry.proposal else { return }

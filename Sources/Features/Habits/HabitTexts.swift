@@ -20,12 +20,14 @@ enum HabitTexts {
         }
     }
 
-    static func schedule(_ habit: HabitItem) -> String {
-        switch habit.scheduleKind {
+    static func schedule(_ habit: HabitItem) -> String { schedule(habit.scheduleKind, mask: habit.weekdaysMask) }
+
+    static func schedule(_ kind: HabitItem.ScheduleKind, mask: Int?) -> String {
+        switch kind {
         case .once: return String(localized: "一次")
         case .algorithm: return String(localized: "复习计划")
         case .weeklyDays:
-            guard let mask = habit.weekdaysMask, mask != 0, mask != 0b111_1111 else { return String(localized: "每天") }
+            guard let mask, mask != 0, mask != 0b111_1111 else { return String(localized: "每天") }
             // 中文「每周一、三」，英文「Every Mon, Wed」。
             let names = AppLanguage.isEnglish ? AppLanguage.weekdays(.short) : AppLanguage.weekdays()
             let days = names.enumerated().filter { mask & (1 << $0.offset) != 0 }.map(\.element)

@@ -165,6 +165,8 @@ enum TaskShareLink {
         guard item.startTime.isEmpty || draft.startAt != nil, item.endTime.isEmpty || draft.dueAt != nil else {
             throw LinkError.corrupted
         }
+        // 没有开始时间的任务在分享时填的是分享的时刻；任务已逾期时它晚于截止时间，不是真的开始时间。
+        if item.startTime == item.timeStamp, TaskDraft.isReversed(start: draft.startAt, due: draft.dueAt) { draft.startAt = nil }
         draft.isStarred = item.isStared
         draft.subtasks = item.subTasks.sorted { $0.sortOrder < $1.sortOrder }.map {
             // 新任务的子任务用新的 ID，避免与原设备上的子任务冲突。

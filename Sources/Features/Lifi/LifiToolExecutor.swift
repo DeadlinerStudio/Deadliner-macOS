@@ -89,7 +89,9 @@ struct LifiToolExecutor {
         return Result(tool: tool, json: json, message: String(localized: "已拒绝"))
     }
 
-    // MARK: - 读取任务（与 iOS 相同的筛选：默认前后 7 天、未完成、按截止时间升序、最多 20 条）
+    // MARK: - 读取任务（默认进行中、按截止时间升序、最多 20 条）
+    // 进行中的任务与 Core `LifiToolExecutor`、安卓相同：天数只限制将来，已逾期和没有截止时间的总会读到。
+    // 已完成和已放弃的任务仍只看前后各这么多天，否则最早完成的会占满名额。
 
     private func readTasks(days: Int?, status: String?, keywords: [String], limit: Int, sort: String?, now: Date) -> Result {
         let all = database.tasks.list().filter { !$0.isDeleted }.map(TaskItem.init(core:))
@@ -99,8 +101,7 @@ struct LifiToolExecutor {
         }
         let range = TimeInterval(days ?? 7) * 86400
         let words = keywords.map { $0.lowercased() }.filter { !$0.isEmpty }
-        let requested = (status ?? "OPEN").uppercased()
-        let want = ["OPEN", "DONE", "ALL"].contains(requested) ? requested : "OPEN"
+        let want = Self.readStatus(status)
         func statusMatches(_ task: TaskItem) -> Bool {
             want == "OPEN" ? task.state == .active : want == "DONE" ? task.isCompleted : true
         }
@@ -110,25 +111,43 @@ struct LifiToolExecutor {
         var picked = all.filter { task in
             guard statusMatches(task), keywordMatches(task) else { return false }
             if days == 0 { return true }  // Core uses zero for an unrestricted date range.
+            if task.state == .active { return task.dueAt.map { $0 <= now + range } ?? true }
             if let due = task.dueAt { return due >= now - range && due <= now + range }
             if let updated = task.updatedAt ?? task.createdAt { return updated >= now - range && updated <= now + range }
             return days == nil && !words.isEmpty
         }
         // Preserve the implicit query's fallback. Never expand an explicitly approved window.
         if days == nil && picked.isEmpty && words.isEmpty { picked = all.filter(statusMatches) }
+        let cap = min(50, max(1, limit))
         if (sort ?? "").uppercased() == "UPDATED_DESC" {
             picked.sort { ($0.updatedAt ?? $0.dueAt ?? .distantPast) > ($1.updatedAt ?? $1.dueAt ?? .distantPast) }
         } else {
-            picked.sort { ($0.dueAt ?? $0.updatedAt ?? .distantFuture) < ($1.dueAt ?? $1.updatedAt ?? .distantFuture) }
+            // 放不下时留下离现在最近的：很久以前逾期的、没有截止时间的都不能挤掉快到期的。
+            if picked.count > cap {
+                func distance(_ task: TaskItem) -> TimeInterval { task.dueAt.map { abs($0.timeIntervalSince(now)) } ?? .infinity }
+                picked.sort { (distance($0), $1.updatedAt ?? .distantPast) < (distance($1), $0.updatedAt ?? .distantPast) }
+                picked = Array(picked.prefix(cap))
+            }
+            picked.sort {
+                ($0.dueAt ?? .distantFuture, $1.updatedAt ?? .distantPast) < ($1.dueAt ?? .distantFuture, $0.updatedAt ?? .distantPast)
+            }
         }
-        picked = Array(picked.prefix(min(50, max(1, limit))))
-        let overdue = picked.filter { ($0.dueAt ?? .distantFuture) < now }.count
-        let soon = picked.filter { guard let due = $0.dueAt else { return false }; return due >= now && due <= now + 86400 }.count
+        picked = Array(picked.prefix(cap))
+        // 已完成和已放弃的不算逾期或快到期。
+        let dues = picked.filter { $0.state == .active }.compactMap(\.dueAt)
+        let overdue = dues.filter { $0 < now }.count
+        let soon = dues.filter { $0 >= now && $0 <= now + 86400 }.count
         let payload = ReadTasksPayload(
             tasks: picked.map { TaskDigest(id: $0.id, name: $0.title, due: $0.dueAt.map { TaskShareLink.localString($0) } ?? "",
                                            status: $0.isCompleted ? "DONE" : "OPEN", notePreview: String($0.note.prefix(40))) },
             summary: .init(count: picked.count, overdue: overdue, dueSoon24h: soon))
         return encode("read_tasks", payload, message: String(localized: "已读取任务 \(picked.count) 条（逾期 \(overdue)，24 小时内 \(soon)）"))
+    }
+
+    /// 没有指定或不认识的状态按「进行中」处理。
+    static func readStatus(_ status: String?) -> String {
+        let requested = (status ?? "OPEN").uppercased()
+        return ["OPEN", "DONE", "ALL"].contains(requested) ? requested : "OPEN"
     }
 
     private func readHabits(keywords: [String]) -> Result {

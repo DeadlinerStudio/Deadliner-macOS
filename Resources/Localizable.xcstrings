@@ -1588,6 +1588,16 @@
         }
       }
     },
+    "不能确定这句话的时间或含义，请核对后再添加": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not sure about the time or meaning. Review it before adding"
+          }
+        }
+      }
+    },
     "不设时间": {
       "localizations": {
         "en": {
@@ -2851,7 +2861,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "e.g. Hand in the report tomorrow at 3 pm / Read every day"
+            "value": "e.g. Hand in the report tomorrow 15:00 / Read every day"
           }
         }
       }
@@ -3742,6 +3752,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Loading month…"
+          }
+        }
+      }
+    },
+    "包括今后 %lld 天内到期、已逾期和没有截止时间的任务。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Includes overdue tasks, tasks without a deadline, and tasks due in the next %lld days."
           }
         }
       }
@@ -6808,6 +6828,16 @@
         }
       }
     },
+    "截止时间不能早于开始时间": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The deadline can't be before the start time"
+          }
+        }
+      }
+    },
     "截止：": {
       "localizations": {
         "en": {
@@ -8033,6 +8063,16 @@
         }
       }
     },
+    "日历导入": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Calendar Import"
+          }
+        }
+      }
+    },
     "日均 %@": {
       "localizations": {
         "en": {
@@ -8079,16 +8119,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Date range"
-          }
-        }
-      }
-    },
-    "日历导入": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Calendar Import"
           }
         }
       }
@@ -9276,6 +9306,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Style"
+          }
+        }
+      }
+    },
+    "核对后添加…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Review & Add…"
           }
         }
       }
@@ -12519,16 +12559,6 @@
         }
       }
     },
-    "这句话比较复杂，可以用 AI 识别或展开补充": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This phrase is complex; use AI Recognize or expand to fill in"
-          }
-        }
-      }
-    },
     "这周有什么快到期的任务？": {
       "localizations": {
         "en": {
@@ -12635,6 +12665,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Tasks in progress"
+          }
+        }
+      }
+    },
+    "进行中的任务包括今后 %lld 天内到期、已逾期和没有截止时间的；其他任务只包括前后各 %lld 天。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Active tasks: overdue, without a deadline, or due in the next %lld days. Other tasks: only %lld days before and after now."
           }
         }
       }
@@ -13211,6 +13251,102 @@
           "stringUnit": {
             "state": "new",
             "value": "🔥逾期 %1$lld ｜ ⌛️进行中 %2$lld"
+          }
+        }
+      }
+    },
+    "识别到多个任务，请展开后拆分添加": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Found several tasks. Expand to the full form and add them one at a time"
+          }
+        }
+      }
+    },
+    "识别到多个习惯，请展开后拆分添加": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Found several habits. Expand to the full form and add them one at a time"
+          }
+        }
+      }
+    },
+    "未识别出任务，请展开补充": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No task found. Expand to the full form to fill it in"
+          }
+        }
+      }
+    },
+    "未识别出习惯，请展开补充": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No habit found. Expand to the full form to fill it in"
+          }
+        }
+      }
+    },
+    "提案包含高级日程或计量单位，请展开确认": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This suggestion has an advanced schedule or a unit. Expand to the full form to check it"
+          }
+        }
+      }
+    },
+    "截止时间无效，请展开修正": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The deadline is invalid. Expand to the full form to fix it"
+          }
+        }
+      }
+    },
+    " · %@开始": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": " · starts %@"
+          }
+        }
+      }
+    },
+    " · %@结束": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": " · ends %@"
+          }
+        }
+      }
+    },
+    "编辑期间这个任务的时间已在别处改动，请取消后重新打开再修改": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The times of this task were changed elsewhere while you were editing. Cancel and reopen it to edit the times"
           }
         }
       }

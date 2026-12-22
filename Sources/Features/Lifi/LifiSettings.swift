@@ -150,6 +150,20 @@ enum LifiDrafts {
 
         var taskDraft: TaskDraft { LifiDrafts.task(title: title, dueAt: dueAt, note: note) }
 
+        /// 规则没有把握时用整句话作标题，去掉猜出来的时间和周期，等用户核对（做法与 Core `QuickAddRecognitionPolicy` 相同）。
+        func unconfirmed(_ text: String) -> QuickProposal {
+            var result = self
+            result.title = text
+            result.dueAt = nil
+            result.reminderTime = nil
+            result.period = "DAILY"
+            result.targetCount = 1
+            result.weekdaysMask = 127
+            result.needsAI = true
+            result.ready = false
+            return result
+        }
+
         var habitDraft: HabitDraft {
             var draft = HabitDraft()
             draft.name = title.trimmingCharacters(in: .whitespacesAndNewlines)

@@ -437,7 +437,12 @@ final class LifiAssistantStore {
         } else if LifiToolExecutor.isRead(call) {
             if let tasks = call as? ToolCall.ReadTasks {
                 if let days = tasks.timeRangeDays?.intValue, days > 0 {
-                    lines.append(String(localized: "时间范围为当前时间前后各 \(days) 天。"))
+                    // 与 LifiToolExecutor.readTasks 的筛选一致，用户据此决定是否允许。
+                    switch LifiToolExecutor.readStatus(tasks.status) {
+                    case "OPEN": lines.append(String(localized: "包括今后 \(days) 天内到期、已逾期和没有截止时间的任务。"))
+                    case "DONE": lines.append(String(localized: "时间范围为当前时间前后各 \(days) 天。"))
+                    default: lines.append(String(localized: "进行中的任务包括今后 \(days) 天内到期、已逾期和没有截止时间的；其他任务只包括前后各 \(days) 天。"))
+                    }
                 } else {
                     lines.append(String(localized: "可能包含任意日期的任务。"))
                 }

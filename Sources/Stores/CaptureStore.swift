@@ -36,11 +36,11 @@ final class CaptureStore {
         return query.isEmpty ? items : items.filter { $0.text.localizedCaseInsensitiveContains(query) }
     }
 
-    /// 未整理、未删除的灵感，新的在前。
+    /// 未整理、未删除的灵感，新的在前。iPhone 写的时间不带时区，按本地时间读取。
     func refresh() {
         items = database.captures.listUnconsumed()
             .filter { !$0.isDeleted }
-            .map { Idea(id: $0.uid, text: $0.text, createdAt: CoreDates.parseInstant($0.createdAt), updatedAt: CoreDates.parseInstant($0.updatedAt)) }
+            .map { Idea(id: $0.uid, text: $0.text, createdAt: CoreDates.parseLocal($0.createdAt), updatedAt: CoreDates.parseLocal($0.updatedAt)) }
             .sorted { ($0.createdAt ?? .distantPast) > ($1.createdAt ?? .distantPast) }
     }
 
@@ -107,8 +107,8 @@ final class CaptureStore {
     /// 仅在用户打开历史列表时读取。已整理不等于转化失败，不自动还原或重新创建任务。
     func organizedIdeas() -> [Idea] {
         database.captures.list().filter { $0.isConsumed && !$0.isDeleted }
-            .map { Idea(id: $0.uid, text: $0.text, createdAt: CoreDates.parseInstant($0.createdAt),
-                        updatedAt: CoreDates.parseInstant($0.updatedAt)) }
+            .map { Idea(id: $0.uid, text: $0.text, createdAt: CoreDates.parseLocal($0.createdAt),
+                        updatedAt: CoreDates.parseLocal($0.updatedAt)) }
             .sorted { ($0.updatedAt ?? .distantPast) > ($1.updatedAt ?? .distantPast) }
     }
 
@@ -117,7 +117,7 @@ final class CaptureStore {
     func restore(_ idea: Idea) -> Bool {
         writes.perform { [self] in
             guard let item = database.captures.find(uid: idea.id), item.isConsumed, !item.isDeleted,
-                  item.text == idea.text, CoreDates.parseInstant(item.updatedAt) == idea.updatedAt else {
+                  item.text == idea.text, CoreDates.parseLocal(item.updatedAt) == idea.updatedAt else {
                 refresh()
                 return false
             }

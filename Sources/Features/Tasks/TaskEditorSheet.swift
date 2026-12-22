@@ -62,6 +62,9 @@ struct TaskEditorSheet: View {
                 Section("时间") {
                     OptionalDateRow(title: String(localized: "开始时间"), date: $draft.startAt, defaultValue: Self.defaultStart)
                     OptionalDateRow(title: String(localized: "截止时间"), date: $draft.dueAt, defaultValue: Self.defaultDue)
+                    if draft.hasInvalidDates {
+                        Text("截止时间不能早于开始时间").font(.callout).foregroundStyle(.red)
+                    }
                     Toggle("标星", isOn: $draft.isStarred)
                 }
                 .disabled(isLocked)
@@ -134,7 +137,7 @@ struct TaskEditorSheet: View {
                         addSubtask()
                         perform { try saveDraft(draft) }
                     }
-                    .disabled(!draft.isValid || isLocked)
+                    .disabled(!draft.isValid || draft.hasInvalidDates || isLocked)
                 }
             }
         }

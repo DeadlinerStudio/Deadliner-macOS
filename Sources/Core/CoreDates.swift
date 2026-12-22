@@ -9,7 +9,14 @@ enum CoreDates {
     static func parseLocal(_ value: String?, timeZone: TimeZone) -> Date? {
         guard let value, !value.isEmpty else { return nil }
         let length = value.utf8.count
-        if length > 19 { return parseInstant(value) }
+        if length > 19 {
+            // 安卓快速添加写的开始时间带小数秒、不带时区，例如 2026-12-22T10:11:12.345678。
+            let tail = value.utf8.dropFirst(19)
+            guard tail.first == 46, (2...10).contains(tail.count), tail.dropFirst().allSatisfy({ (48...57).contains($0) }) else {
+                return parseInstant(value)
+            }
+            return parseLocal(String(value.prefix(19)), timeZone: timeZone)
+        }
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone
         // Earlier clients accepted non-padded components, for example 2026-2-8T1:2:3.

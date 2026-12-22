@@ -188,13 +188,13 @@ struct OverviewWorkbench: View {
             // 同一行的卡片等高：较矮的卡片向下拉伸到最高的那张，边界对齐。
             if columns == 3 {
                 OverviewRow(columns: 3) {
-                    OverviewActivityCalendar(review: detail.review, focus: monthFocus).frame(maxWidth: .infinity)
+                    OverviewActivityCalendar(review: detail.review, focus: store.focusMonth?.secondsByDay ?? [:]).frame(maxWidth: .infinity)
                     VStack(spacing: MiuixCard.gap) { result(detail); preview }.frame(maxWidth: .infinity)
                     reviewPreview(detail.review).frame(maxWidth: .infinity)
                 }
             } else {
                 OverviewRow(columns: columns) {
-                    OverviewActivityCalendar(review: detail.review, focus: monthFocus).frame(maxWidth: .infinity)
+                    OverviewActivityCalendar(review: detail.review, focus: store.focusMonth?.secondsByDay ?? [:]).frame(maxWidth: .infinity)
                     result(detail).frame(maxWidth: .infinity)
                 }
                 OverviewRow(columns: columns) {
@@ -288,7 +288,7 @@ struct OverviewWorkbench: View {
                 }
                 ForEach(taskOrder) { card in
                     switch card {
-                    case .today: OverviewTodayCard(today: store.today)
+                    case .today: OverviewTodayCard(today: store.today, focusSeconds: store.focus.todaySeconds)
                     case .timeOfDay: OverviewPeriodCard(periods: store.periods)
                     case .history: OverviewHistoryCard(history: store.history, title: String(localized: "历史统计"), subtitle: String(localized: "全部时间"))
                     }
@@ -355,11 +355,6 @@ struct OverviewWorkbench: View {
         return OverviewDates.label(OverviewPeriod.key(month), format)
     }
 
-    /// 所选月份每天的专注秒数。
-    private var monthFocus: [String: Int] {
-        Dictionary((store.focusMonth?.daily ?? []).map { ($0.start, $0.seconds) }, uniquingKeysWith: +)
-    }
-
     private var taskOrder: [OverviewTaskCard] { OverviewStorage.order(taskOrderRaw) }
 
     private func changeMonth(_ offset: Int) { selectedMonth = OverviewPeriod.shift(selectedMonth, months: offset); selectMonth() }
@@ -405,7 +400,7 @@ struct OverviewError: View {
 struct OverviewActivityCalendar: View {
     let review: OverviewStore.MonthReview
     /// 当月每天的专注秒数（键为 `yyyy-MM-dd`），用于悬停提示。
-    var focus: [String: Int] = [:]
+    let focus: [String: Int]
     @Environment(\.palette) private var t
     var body: some View {
         OverviewCard(title: String(localized: "月度活动"), subtitle: String(localized: "每日完成任务")) {

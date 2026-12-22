@@ -35,6 +35,28 @@ struct TaskDraft: Equatable {
     }
 
     var isValid: Bool { !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
+    /// 这次编辑把截止时间排到了开始时间之前。其他设备同步来的旧数据可能本来就这样，
+    /// 只要这次没有改时间，就仍然可以编辑标题、子任务等其他内容。
+    var hasInvalidDates: Bool {
+        datesEdited && Self.isReversed(start: startAt, due: dueAt)
+    }
+
+    /// 界面只显示到分钟：打开日期面板又原样确认会去掉秒，不算改了时间。
+    var datesEdited: Bool {
+        guard let baseline else { return true }
+        func same(_ a: Date?, _ b: Date?) -> Bool {
+            guard let a, let b else { return a == nil && b == nil }
+            return Calendar.current.isDate(a, equalTo: b, toGranularity: .minute)
+        }
+        return !same(startAt, baseline.startAt) || !same(dueAt, baseline.dueAt)
+    }
+
+    /// 与手机相同：截止早于开始才算错，两者相同可以保存。界面只显示到分钟，所以按分钟比较。
+    static func isReversed(start: Date?, due: Date?) -> Bool {
+        guard let start, let due else { return false }
+        return Calendar.current.compare(due, to: start, toGranularity: .minute) == .orderedAscending
+    }
 }
 
 enum TaskCommandError: LocalizedError, Equatable {
@@ -43,6 +65,8 @@ enum TaskCommandError: LocalizedError, Equatable {
     case invalidTransition
     case focusTimerRunning
     case emptyTitle
+    case dueBeforeStart
+    case datesChangedElsewhere
     case noDeadline
 
     var errorDescription: String? {
@@ -52,6 +76,8 @@ enum TaskCommandError: LocalizedError, Equatable {
         case .invalidTransition: String(localized: "当前状态下不能执行这个操作")
         case .focusTimerRunning: String(localized: "这个任务正在专注计时，请先结束计时")
         case .emptyTitle: String(localized: "标题不能为空")
+        case .dueBeforeStart: String(localized: "截止时间不能早于开始时间")
+        case .datesChangedElsewhere: String(localized: "编辑期间这个任务的时间已在别处改动，请取消后重新打开再修改")
         case .noDeadline: String(localized: "这个任务没有有效的截止时间")
         }
     }
@@ -176,12 +202,18 @@ final class TaskCommands {
             // 三方合并：用户没改的字段沿用数据库里的当前值（可能刚经同步更新），改过的字段用草稿。
             let base = draft.baseline
             func changed<T: Equatable>(_ mine: T, _ original: T?) -> Bool { base == nil || mine != original }
+            let newStart = changed(draft.startAt, base?.startAt), newDue = changed(draft.dueAt, base?.dueAt)
+            // 按合并后的结果检查：编辑期间另一端可能改了另一个时间，这时编辑器里看到的两个时间并没有颠倒。
+            if draft.datesEdited, TaskDraft.isReversed(start: newStart ? draft.startAt : CoreDates.parseLocal(existing.startAt),
+                                                       due: newDue ? draft.dueAt : CoreDates.parseLocal(existing.dueAt)) {
+                throw draft.hasInvalidDates ? TaskCommandError.dueBeforeStart : .datesChangedElsewhere
+            }
             let updated = existing.doCopy(
                 uid: existing.uid,
                 title: changed(draft.title, base?.title) ? title : existing.title,
                 note: changed(draft.note, base?.note) ? draft.note : existing.note,
-                startAt: changed(draft.startAt, base?.startAt) ? CoreClock.local(draft.startAt) : existing.startAt,
-                dueAt: changed(draft.dueAt, base?.dueAt) ? CoreClock.local(draft.dueAt) : existing.dueAt,
+                startAt: newStart ? CoreClock.local(draft.startAt) : existing.startAt,
+                dueAt: newDue ? CoreClock.local(draft.dueAt) : existing.dueAt,
                 state: existing.state, completedAt: existing.completedAt,
                 categoryUid: changed(draft.categoryId, base?.categoryId) ? draft.categoryId : existing.categoryUid,
                 isStarred: changed(draft.isStarred, base?.isStarred) ? draft.isStarred : existing.isStarred,
@@ -194,6 +226,7 @@ final class TaskCommands {
             return uid
         }
 
+        guard !draft.hasInvalidDates else { throw TaskCommandError.dueBeforeStart }
         let uid = PlatformIdentity.shared.doNewId()
         let task = Task_(
             uid: uid, title: title, note: draft.note,
