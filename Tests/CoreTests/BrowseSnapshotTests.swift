@@ -187,13 +187,17 @@ final class BrowseSnapshotTests: XCTestCase {
         window.contentView = NSHostingView(rootView: PageHost(model: model, page: .search))
         window.makeKeyAndOrderFront(nil)
         defer { window.orderOut(nil) }
-        try await _Concurrency.Task.sleep(for: .milliseconds(500))
+        // 慢的机器上半秒不够；焦点要自己出现，最多等 5 秒。
+        func waitForFocus() async throws {
+            for _ in 0..<250 where !(window.firstResponder is NSTextView) { try await _Concurrency.Task.sleep(for: .milliseconds(20)) }
+        }
+        try await waitForFocus()
         XCTAssertTrue(window.firstResponder is NSTextView, "页面出现后输入框获得焦点")
         window.makeFirstResponder(nil)
         try await _Concurrency.Task.sleep(for: .milliseconds(200))
         XCTAssertFalse(window.firstResponder is NSTextView)
         model.openSearch()
-        try await _Concurrency.Task.sleep(for: .milliseconds(300))
+        try await waitForFocus()
         XCTAssertTrue(window.firstResponder is NSTextView, "已经在搜索页时再按 ⇧⌘F 重新聚焦")
     }
 

@@ -586,9 +586,11 @@ final class TaskListSnapshotTests: XCTestCase {
     private func redPixels(_ name: String, rows: ClosedRange<Double> = 0.33...1) throws -> Int {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("deadliner-snapshots/\(name).png")
         let rep = try XCTUnwrap(NSBitmapImageRep(data: Data(contentsOf: url)))
+        // 每个点取一次，普通屏幕和 Retina 屏幕数出来的数量才一致。
+        let scale = max(1, Int((Double(rep.pixelsWide) / rep.size.width).rounded()))
         var count = 0
-        for y in stride(from: Int(Double(rep.pixelsHigh) * rows.lowerBound), to: Int(Double(rep.pixelsHigh) * rows.upperBound), by: 2) {
-            for x in stride(from: 16, to: rep.pixelsWide - 16, by: 2) {
+        for y in stride(from: Int(Double(rep.pixelsHigh) * rows.lowerBound), to: Int(Double(rep.pixelsHigh) * rows.upperBound), by: scale) {
+            for x in stride(from: 8 * scale, to: rep.pixelsWide - 8 * scale, by: scale) {
                 if let c = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB),
                    c.redComponent - max(c.greenComponent, c.blueComponent) > 0.30 { count += 1 }
             }
